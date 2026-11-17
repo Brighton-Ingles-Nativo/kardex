@@ -1,0 +1,252 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Area {
+  id          Int                  @id(map: "areas_pkey") @default(autoincrement())
+  nombre      String               @unique(map: "areas_nombre_key") @db.Text
+  movimientos MovimientoCabecera[] @relation("MovimientoArea")
+
+  @@map("areas")
+}
+
+model CentroCosto {
+  id          Int                  @id(map: "centros_costo_pkey") @default(autoincrement())
+  codigo      String               @unique(map: "centros_costo_codigo_key") @db.Text
+  nombre      String               @db.Text
+  descripcion String?              @db.Text
+  activo      Boolean?             @default(true)
+  movimientos MovimientoCabecera[] @relation("MovimientoCentroCosto")
+
+  @@map("centros_costo")
+}
+
+model Kardex {
+  id                  Int                @id(map: "kardex_pkey") @default(autoincrement())
+  productoId          Int?               @map("producto_id")
+  movimientoDetalleId Int?               @map("movimiento_detalle_id")
+  fecha               DateTime?          @default(now()) @db.Timestamp(6)
+  tipoOperacion       String             @map("tipo_operacion") @db.Text
+  cantidad            Float              @db.Real
+  costoUnitario       Float              @map("costo_unitario") @db.Real
+  costoTotal          Float              @map("costo_total") @db.Real
+  saldoCantidad       Float              @map("saldo_cantidad") @db.Real
+  saldoCostoUnitario  Float              @map("saldo_costo_unitario") @db.Real
+  saldoCostoTotal     Float              @map("saldo_costo_total") @db.Real
+  producto            Producto?          @relation("KardexProducto", fields: [productoId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "kardex_producto_id_fkey")
+  movimientoDetalle   MovimientoDetalle? @relation("KardexMovimientoDetalle", fields: [movimientoDetalleId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "kardex_movimiento_detalle_id_fkey")
+
+  @@map("kardex")
+}
+
+model MovimientoCabecera {
+  id                   Int                 @id(map: "movimientos_cabecera_pkey") @default(autoincrement())
+  fecha                DateTime?           @default(now()) @db.Timestamp(6)
+  tipoOperacion        String              @map("tipo_operacion") @db.Text
+  tipoComprobante      String?             @map("tipo_comprobante") @db.Text
+  numeroComprobante    String?             @map("numero_comprobante") @db.Text
+  observaciones        String?             @db.Text
+  terceroId            Int?                @map("tercero_id")
+  estado               String?             @default("CONFIRMADO") @db.Text
+  moneda               String?             @default("PEN") @db.Text
+  tipoCambio           Float?              @default(1.0) @map("tipo_cambio") @db.Real
+  serieComprobante     String?             @map("serie_comprobante") @db.Text
+  codigoOperacionSunat String?             @default("02") @map("codigo_operacion_sunat") @db.Text
+  areaId               Int?                @map("area_id")
+  proyectoId           Int?                @map("proyecto_id")
+  centroCostoId        Int?                @map("centro_costo_id")
+  documentoPdf         String?             @map("documento_pdf") @db.Text
+  usuarioId            Int?                @map("usuario_id")
+  tercero              Tercero?            @relation("MovimientoTercero", fields: [terceroId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_tercero_id_fkey")
+  area                 Area?               @relation("MovimientoArea", fields: [areaId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_area_id_fkey")
+  proyecto             Proyecto?           @relation("MovimientoProyecto", fields: [proyectoId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_proyecto_id_fkey")
+  centroCosto          CentroCosto?        @relation("MovimientoCentroCosto", fields: [centroCostoId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_centro_costo_id_fkey")
+  usuario              Usuario?            @relation("MovimientoUsuario", fields: [usuarioId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_usuario_id_fkey")
+  detalles             MovimientoDetalle[]
+
+  @@map("movimientos_cabecera")
+}
+
+model MovimientoDetalle {
+  id                  Int                 @id(map: "movimientos_detalle_pkey") @default(autoincrement())
+  cabeceraId          Int?                @map("cabecera_id")
+  productoId          Int?                @map("producto_id")
+  cantidad            Float               @db.Real
+  precioUnitario      Float?              @default(0) @map("precio_unitario") @db.Real
+  porcentajeDescuento Float?              @default(0) @map("porcentaje_descuento") @db.Real
+  porcentajeImpuesto  Float?              @default(0) @map("porcentaje_impuesto") @db.Real
+  costoUnitario       Float               @map("costo_unitario") @db.Real
+  costoTotal          Float               @map("costo_total") @db.Real
+  cabecera            MovimientoCabecera? @relation(fields: [cabeceraId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_detalle_cabecera_id_fkey")
+  producto            Producto?           @relation("DetalleProducto", fields: [productoId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_detalle_producto_id_fkey")
+  kardex              Kardex[]            @relation("KardexMovimientoDetalle")
+
+  @@map("movimientos_detalle")
+}
+
+model Permiso {
+  id          Int          @id(map: "permisos_pkey") @default(autoincrement())
+  modulo      String       @db.Text
+  accion      String       @db.Text
+  descripcion String?      @db.Text
+  rolPermisos RolPermiso[]
+
+  @@unique([modulo, accion], map: "permisos_modulo_accion_key")
+  @@map("permisos")
+}
+
+model Producto {
+  id                    Int                 @id(map: "productos_pkey") @default(autoincrement())
+  codigo                String              @unique(map: "productos_codigo_key") @db.Text
+  nombre                String              @db.Text
+  unidadMedida          String              @map("unidad_medida") @db.Text
+  tipoMercaderia        String              @map("tipo_mercaderia") @db.Text
+  stockActual           Float?              @default(0) @map("stock_actual") @db.Real
+  costoPromedio         Float?              @default(0) @map("costo_promedio") @db.Real
+  stockMinimo           Float?              @default(0) @map("stock_minimo") @db.Real
+  codigoExistenciaSunat String?             @default("01") @map("codigo_existencia_sunat") @db.Text
+  detalles              MovimientoDetalle[] @relation("DetalleProducto")
+  kardex                Kardex[]            @relation("KardexProducto")
+
+  @@map("productos")
+}
+
+model Proyecto {
+  id          Int                  @id(map: "proyectos_pkey") @default(autoincrement())
+  nombre      String               @unique(map: "proyectos_nombre_key") @db.Text
+  movimientos MovimientoCabecera[] @relation("MovimientoProyecto")
+
+  @@map("proyectos")
+}
+
+// Legacy refresh-token storage retained for existing databases; authentication uses UserSession.
+model RefreshToken {
+  id        Int       @id(map: "refresh_tokens_pkey") @default(autoincrement())
+  usuarioId Int?      @map("usuario_id")
+  token     String    @unique(map: "refresh_tokens_token_key") @db.Text
+  expiraEn  DateTime  @map("expira_en") @db.Timestamp(6)
+  creadoEn  DateTime? @default(now()) @map("creado_en") @db.Timestamp(6)
+  usuario   Usuario?  @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "refresh_tokens_usuario_id_fkey")
+
+  @@map("refresh_tokens")
+}
+
+model RolPermiso {
+  rolId     Int     @map("rol_id")
+  permisoId Int     @map("permiso_id")
+  rol       Rol     @relation(fields: [rolId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "rol_permisos_rol_id_fkey")
+  permiso   Permiso @relation(fields: [permisoId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "rol_permisos_permiso_id_fkey")
+
+  @@id([rolId, permisoId], map: "rol_permisos_pkey")
+  @@map("rol_permisos")
+}
+
+model Rol {
+  id           Int          @id(map: "roles_pkey") @default(autoincrement())
+  nombre       String       @unique(map: "roles_nombre_key") @db.Text
+  descripcion  String?      @db.Text
+  esSistema    Boolean?     @default(false) @map("es_sistema")
+  usuarioRoles UsuarioRol[]
+  rolPermisos  RolPermiso[]
+
+  @@map("roles")
+}
+
+model Tercero {
+  id                 Int                  @id(map: "terceros_pkey") @default(autoincrement())
+  tipoTercero        String               @map("tipo_tercero") @db.Text
+  documentoIdentidad String               @unique(map: "terceros_documento_identidad_key") @map("documento_identidad") @db.Text
+  razonSocial        String               @map("razon_social") @db.Text
+  direccion          String?              @db.Text
+  telefono           String?              @db.Text
+  email              String?              @db.Text
+  tipoDocumentoSunat String?              @default("6") @map("tipo_documento_sunat") @db.Text
+  movimientos        MovimientoCabecera[] @relation("MovimientoTercero")
+
+  @@map("terceros")
+}
+
+model TipoComprobante {
+  id          Int     @id(map: "tipos_comprobante_pkey") @default(autoincrement())
+  codigoSunat String? @unique(map: "tipos_comprobante_codigo_sunat_key") @map("codigo_sunat") @db.Text
+  nombre      String  @unique(map: "tipos_comprobante_nombre_key") @db.Text
+
+  @@map("tipos_comprobante")
+}
+
+model TipoExistencia {
+  id          Int    @id(map: "tipos_existencia_pkey") @default(autoincrement())
+  codigoSunat String @unique(map: "tipos_existencia_codigo_sunat_key") @map("codigo_sunat") @db.Text
+  nombre      String @db.Text
+
+  @@map("tipos_existencia")
+}
+
+model TipoOperacion {
+  id             Int    @id(map: "tipos_operacion_pkey") @default(autoincrement())
+  codigoSunat    String @unique(map: "tipos_operacion_codigo_sunat_key") @map("codigo_sunat") @db.Text
+  nombre         String @db.Text
+  tipoMovimiento String @map("tipo_movimiento") @db.Text
+
+  @@map("tipos_operacion")
+}
+
+model TipoTercero {
+  id     Int    @id(map: "tipos_tercero_pkey") @default(autoincrement())
+  nombre String @unique(map: "tipos_tercero_nombre_key") @db.Text
+
+  @@map("tipos_tercero")
+}
+
+model UnidadMedida {
+  id     Int    @id(map: "unidades_medida_pkey") @default(autoincrement())
+  nombre String @unique(map: "unidades_medida_nombre_key") @db.Text
+
+  @@map("unidades_medida")
+}
+
+model UsuarioRol {
+  usuarioId Int     @map("usuario_id")
+  rolId     Int     @map("rol_id")
+  usuario   Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "usuario_roles_usuario_id_fkey")
+  rol       Rol     @relation(fields: [rolId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "usuario_roles_rol_id_fkey")
+
+  @@id([usuarioId, rolId], map: "usuario_roles_pkey")
+  @@map("usuario_roles")
+}
+
+model Usuario {
+  id            Int                  @id(map: "usuarios_pkey") @default(autoincrement())
+  nombre        String               @db.Text
+  email         String               @unique(map: "usuarios_email_key") @db.Text
+  passwordHash  String               @map("password_hash") @db.Text
+  activo        Boolean?             @default(true)
+  creadoEn      DateTime?            @default(now()) @map("creado_en") @db.Timestamp(6)
+  ultimoLogin   DateTime?            @map("ultimo_login") @db.Timestamp(6)
+  movimientos   MovimientoCabecera[] @relation("MovimientoUsuario")
+  refreshTokens RefreshToken[]
+  sesiones      UserSession[]
+  usuarioRoles  UsuarioRol[]
+
+  @@map("usuarios")
+}
+
+model UserSession {
+  id        Int      @id @default(autoincrement())
+  usuarioId Int      @map("usuario_id")
+  tokenHash String   @unique(map: "user_sessions_token_hash_key") @map("token_hash") @db.Char(64)
+  csrfToken String?  @map("csrf_token") @db.Char(43)
+  expiraEn  DateTime @map("expira_en") @db.Timestamp(6)
+  creadoEn  DateTime @default(now()) @map("creado_en") @db.Timestamp(6)
+  ultimoUsoEn DateTime @default(now()) @map("ultimo_uso_en") @db.Timestamp(6)
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "user_sessions_usuario_id_fkey")
+
+  @@index([usuarioId], map: "user_sessions_usuario_id_idx")
+  @@index([expiraEn], map: "user_sessions_expira_en_idx")
+  @@map("user_sessions")
+}
