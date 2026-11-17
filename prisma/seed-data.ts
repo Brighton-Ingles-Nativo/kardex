@@ -1,25 +1,26 @@
 import type { Prisma } from "../src/generated/prisma/client";
 
 type SeedRow<T> = T & { id: number };
+type CompanyRow<T extends { empresaId: number }> = Omit<T, 'empresaId'>;
 
 export type SeedRecords = {
-  areas: SeedRow<Prisma.AreaUncheckedCreateInput>[];
-  centrosCosto: SeedRow<Prisma.CentroCostoUncheckedCreateInput>[];
-  kardex: SeedRow<Prisma.KardexUncheckedCreateInput>[];
-  movimientosCabecera: SeedRow<Prisma.MovimientoCabeceraUncheckedCreateInput>[];
-  movimientosDetalle: SeedRow<Prisma.MovimientoDetalleUncheckedCreateInput>[];
+  areas: SeedRow<CompanyRow<Prisma.AreaUncheckedCreateInput>>[];
+  centrosCosto: SeedRow<CompanyRow<Prisma.CentroCostoUncheckedCreateInput>>[];
+  kardex: SeedRow<CompanyRow<Prisma.KardexUncheckedCreateInput>>[];
+  movimientosCabecera: SeedRow<CompanyRow<Prisma.MovimientoCabeceraUncheckedCreateInput>>[];
+  movimientosDetalle: SeedRow<CompanyRow<Prisma.MovimientoDetalleUncheckedCreateInput>>[];
   permisos: SeedRow<Prisma.PermisoUncheckedCreateInput>[];
-  productos: SeedRow<Prisma.ProductoUncheckedCreateInput>[];
-  proyectos: SeedRow<Prisma.ProyectoUncheckedCreateInput>[];
-  rolPermisos: Prisma.RolPermisoUncheckedCreateInput[];
-  roles: SeedRow<Prisma.RolUncheckedCreateInput>[];
-  terceros: SeedRow<Prisma.TerceroUncheckedCreateInput>[];
-  tiposComprobante: SeedRow<Prisma.TipoComprobanteUncheckedCreateInput>[];
-  tiposExistencia: SeedRow<Prisma.TipoExistenciaUncheckedCreateInput>[];
-  tiposOperacion: SeedRow<Prisma.TipoOperacionUncheckedCreateInput>[];
-  tiposTercero: SeedRow<Prisma.TipoTerceroUncheckedCreateInput>[];
-  unidadesMedida: SeedRow<Prisma.UnidadMedidaUncheckedCreateInput>[];
-  usuarioRoles: Prisma.UsuarioRolUncheckedCreateInput[];
+  productos: SeedRow<CompanyRow<Prisma.ProductoUncheckedCreateInput>>[];
+  proyectos: SeedRow<CompanyRow<Prisma.ProyectoUncheckedCreateInput>>[];
+  rolPermisos: { rolId: number; permisoId: number }[];
+  roles: SeedRow<Omit<Prisma.RolUncheckedCreateInput, 'empresaId'>>[];
+  terceros: SeedRow<CompanyRow<Prisma.TerceroUncheckedCreateInput>>[];
+  tiposComprobante: SeedRow<CompanyRow<Prisma.TipoComprobanteUncheckedCreateInput>>[];
+  tiposExistencia: SeedRow<CompanyRow<Prisma.TipoExistenciaUncheckedCreateInput>>[];
+  tiposOperacion: SeedRow<CompanyRow<Prisma.TipoOperacionUncheckedCreateInput>>[];
+  tiposTercero: SeedRow<CompanyRow<Prisma.TipoTerceroUncheckedCreateInput>>[];
+  unidadesMedida: SeedRow<CompanyRow<Prisma.UnidadMedidaUncheckedCreateInput>>[];
+  usuarioRoles: { usuarioId: number; rolId: number }[];
   usuarios: SeedRow<Prisma.UsuarioUncheckedCreateInput>[];
 };
 
