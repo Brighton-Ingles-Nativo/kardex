@@ -7,27 +7,61 @@ datasource db {
   provider = "postgresql"
 }
 
+model Empresa {
+  id            Int              @id(map: "empresas_pkey") @default(autoincrement())
+  codigo        String           @unique(map: "empresas_codigo_key") @db.Text
+  nombre        String           @db.Text
+  activo        Boolean          @default(true)
+  creadoEn      DateTime         @default(now()) @map("creado_en") @db.Timestamp(6)
+  usuarios      UsuarioEmpresa[]
+  areas         Area[]
+  centrosCosto  CentroCosto[]
+  kardex        Kardex[]
+  movimientos   MovimientoCabecera[]
+  detalles      MovimientoDetalle[]
+  productos     Producto[]
+  proyectos     Proyecto[]
+  terceros      Tercero[]
+  tiposComprobante TipoComprobante[]
+  tiposExistencia  TipoExistencia[]
+  tiposOperacion   TipoOperacion[]
+  tiposTercero     TipoTercero[]
+  unidadesMedida   UnidadMedida[]
+  roles         Rol[]
+
+  @@map("empresas")
+}
+
 model Area {
   id          Int                  @id(map: "areas_pkey") @default(autoincrement())
-  nombre      String               @unique(map: "areas_nombre_key") @db.Text
+  empresaId   Int                  @map("empresa_id")
+  nombre      String               @db.Text
+  empresa     Empresa              @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "areas_empresa_id_fkey")
   movimientos MovimientoCabecera[] @relation("MovimientoArea")
 
+  @@unique([empresaId, nombre], map: "areas_empresa_id_nombre_key")
+  @@unique([empresaId, id], map: "areas_empresa_id_id_key")
   @@map("areas")
 }
 
 model CentroCosto {
   id          Int                  @id(map: "centros_costo_pkey") @default(autoincrement())
-  codigo      String               @unique(map: "centros_costo_codigo_key") @db.Text
+  empresaId   Int                  @map("empresa_id")
+  codigo      String               @db.Text
   nombre      String               @db.Text
   descripcion String?              @db.Text
   activo      Boolean?             @default(true)
+  empresa     Empresa              @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "centros_costo_empresa_id_fkey")
   movimientos MovimientoCabecera[] @relation("MovimientoCentroCosto")
 
+  @@unique([empresaId, codigo], map: "centros_costo_empresa_id_codigo_key")
+  @@unique([empresaId, id], map: "centros_costo_empresa_id_id_key")
   @@map("centros_costo")
 }
 
 model Kardex {
   id                  Int                @id(map: "kardex_pkey") @default(autoincrement())
+  empresaId           Int                @map("empresa_id")
   productoId          Int?               @map("producto_id")
   movimientoDetalleId Int?               @map("movimiento_detalle_id")
   fecha               DateTime?          @default(now()) @db.Timestamp(6)
@@ -38,14 +72,18 @@ model Kardex {
   saldoCantidad       Float              @map("saldo_cantidad") @db.Real
   saldoCostoUnitario  Float              @map("saldo_costo_unitario") @db.Real
   saldoCostoTotal     Float              @map("saldo_costo_total") @db.Real
-  producto            Producto?          @relation("KardexProducto", fields: [productoId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "kardex_producto_id_fkey")
-  movimientoDetalle   MovimientoDetalle? @relation("KardexMovimientoDetalle", fields: [movimientoDetalleId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "kardex_movimiento_detalle_id_fkey")
+  empresa             Empresa            @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "kardex_empresa_id_fkey")
+  producto            Producto?          @relation("KardexProducto", fields: [empresaId, productoId], references: [empresaId, id], onDelete: NoAction, onUpdate: NoAction, map: "kardex_producto_empresa_fkey")
+  movimientoDetalle   MovimientoDetalle? @relation("KardexMovimientoDetalle", fields: [empresaId, movimientoDetalleId], references: [empresaId, id], onDelete: NoAction, onUpdate: NoAction, map: "kardex_detalle_empresa_fkey")
 
+  @@unique([empresaId, id], map: "kardex_empresa_id_id_key")
+  @@index([empresaId, productoId, fecha], map: "kardex_empresa_id_producto_id_fecha_idx")
   @@map("kardex")
 }
 
 model MovimientoCabecera {
   id                   Int                 @id(map: "movimientos_cabecera_pkey") @default(autoincrement())
+  empresaId            Int                 @map("empresa_id")
   fecha                DateTime?           @default(now()) @db.Timestamp(6)
   tipoOperacion        String              @map("tipo_operacion") @db.Text
   tipoComprobante      String?             @map("tipo_comprobante") @db.Text
@@ -62,18 +100,22 @@ model MovimientoCabecera {
   centroCostoId        Int?                @map("centro_costo_id")
   documentoPdf         String?             @map("documento_pdf") @db.Text
   usuarioId            Int?                @map("usuario_id")
-  tercero              Tercero?            @relation("MovimientoTercero", fields: [terceroId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_tercero_id_fkey")
-  area                 Area?               @relation("MovimientoArea", fields: [areaId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_area_id_fkey")
-  proyecto             Proyecto?           @relation("MovimientoProyecto", fields: [proyectoId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_proyecto_id_fkey")
-  centroCosto          CentroCosto?        @relation("MovimientoCentroCosto", fields: [centroCostoId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_centro_costo_id_fkey")
+  empresa              Empresa             @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "movimientos_cabecera_empresa_id_fkey")
+  tercero              Tercero?            @relation("MovimientoTercero", fields: [empresaId, terceroId], references: [empresaId, id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_tercero_empresa_fkey")
+  area                 Area?               @relation("MovimientoArea", fields: [empresaId, areaId], references: [empresaId, id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_area_empresa_fkey")
+  proyecto             Proyecto?           @relation("MovimientoProyecto", fields: [empresaId, proyectoId], references: [empresaId, id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_proyecto_empresa_fkey")
+  centroCosto          CentroCosto?        @relation("MovimientoCentroCosto", fields: [empresaId, centroCostoId], references: [empresaId, id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_centro_costo_empresa_fkey")
   usuario              Usuario?            @relation("MovimientoUsuario", fields: [usuarioId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_cabecera_usuario_id_fkey")
   detalles             MovimientoDetalle[]
 
+  @@unique([empresaId, id], map: "movimientos_cabecera_empresa_id_id_key")
+  @@index([empresaId, fecha], map: "movimientos_cabecera_empresa_id_fecha_idx")
   @@map("movimientos_cabecera")
 }
 
 model MovimientoDetalle {
   id                  Int                 @id(map: "movimientos_detalle_pkey") @default(autoincrement())
+  empresaId           Int                 @map("empresa_id")
   cabeceraId          Int?                @map("cabecera_id")
   productoId          Int?                @map("producto_id")
   cantidad            Float               @db.Real
@@ -82,10 +124,14 @@ model MovimientoDetalle {
   porcentajeImpuesto  Float?              @default(0) @map("porcentaje_impuesto") @db.Real
   costoUnitario       Float               @map("costo_unitario") @db.Real
   costoTotal          Float               @map("costo_total") @db.Real
-  cabecera            MovimientoCabecera? @relation(fields: [cabeceraId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_detalle_cabecera_id_fkey")
-  producto            Producto?           @relation("DetalleProducto", fields: [productoId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_detalle_producto_id_fkey")
+  empresa             Empresa             @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "movimientos_detalle_empresa_id_fkey")
+  cabecera            MovimientoCabecera? @relation(fields: [empresaId, cabeceraId], references: [empresaId, id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_detalle_cabecera_empresa_fkey")
+  producto            Producto?           @relation("DetalleProducto", fields: [empresaId, productoId], references: [empresaId, id], onDelete: NoAction, onUpdate: NoAction, map: "movimientos_detalle_producto_empresa_fkey")
   kardex              Kardex[]            @relation("KardexMovimientoDetalle")
 
+  @@unique([empresaId, id], map: "movimientos_detalle_empresa_id_id_key")
+  @@index([empresaId, cabeceraId], map: "movimientos_detalle_empresa_id_cabecera_id_idx")
+  @@index([empresaId, productoId], map: "movimientos_detalle_empresa_id_producto_id_idx")
   @@map("movimientos_detalle")
 }
 
@@ -102,7 +148,8 @@ model Permiso {
 
 model Producto {
   id                    Int                 @id(map: "productos_pkey") @default(autoincrement())
-  codigo                String              @unique(map: "productos_codigo_key") @db.Text
+  empresaId             Int                 @map("empresa_id")
+  codigo                String              @db.Text
   nombre                String              @db.Text
   unidadMedida          String              @map("unidad_medida") @db.Text
   tipoMercaderia        String              @map("tipo_mercaderia") @db.Text
@@ -110,17 +157,24 @@ model Producto {
   costoPromedio         Float?              @default(0) @map("costo_promedio") @db.Real
   stockMinimo           Float?              @default(0) @map("stock_minimo") @db.Real
   codigoExistenciaSunat String?             @default("01") @map("codigo_existencia_sunat") @db.Text
+  empresa               Empresa             @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "productos_empresa_id_fkey")
   detalles              MovimientoDetalle[] @relation("DetalleProducto")
   kardex                Kardex[]            @relation("KardexProducto")
 
+  @@unique([empresaId, codigo], map: "productos_empresa_id_codigo_key")
+  @@unique([empresaId, id], map: "productos_empresa_id_id_key")
   @@map("productos")
 }
 
 model Proyecto {
   id          Int                  @id(map: "proyectos_pkey") @default(autoincrement())
-  nombre      String               @unique(map: "proyectos_nombre_key") @db.Text
+  empresaId   Int                  @map("empresa_id")
+  nombre      String               @db.Text
+  empresa     Empresa              @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "proyectos_empresa_id_fkey")
   movimientos MovimientoCabecera[] @relation("MovimientoProyecto")
 
+  @@unique([empresaId, nombre], map: "proyectos_empresa_id_nombre_key")
+  @@unique([empresaId, id], map: "proyectos_empresa_id_id_key")
   @@map("proyectos")
 }
 
@@ -137,87 +191,133 @@ model RefreshToken {
 }
 
 model RolPermiso {
+  empresaId Int     @map("empresa_id")
   rolId     Int     @map("rol_id")
   permisoId Int     @map("permiso_id")
-  rol       Rol     @relation(fields: [rolId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "rol_permisos_rol_id_fkey")
+  rol       Rol     @relation(fields: [empresaId, rolId], references: [empresaId, id], onDelete: Cascade, onUpdate: NoAction, map: "rol_permisos_rol_empresa_fkey")
   permiso   Permiso @relation(fields: [permisoId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "rol_permisos_permiso_id_fkey")
 
-  @@id([rolId, permisoId], map: "rol_permisos_pkey")
+  @@id([empresaId, rolId, permisoId], map: "rol_permisos_pkey")
   @@map("rol_permisos")
 }
 
 model Rol {
   id           Int          @id(map: "roles_pkey") @default(autoincrement())
-  nombre       String       @unique(map: "roles_nombre_key") @db.Text
+  empresaId    Int          @map("empresa_id")
+  nombre       String       @db.Text
   descripcion  String?      @db.Text
   esSistema    Boolean?     @default(false) @map("es_sistema")
-  usuarioRoles UsuarioRol[]
+  empresa      Empresa      @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "roles_empresa_id_fkey")
+  usuariosEmpresa UsuarioEmpresaRol[]
   rolPermisos  RolPermiso[]
 
+  @@unique([empresaId, nombre], map: "roles_empresa_id_nombre_key")
+  @@unique([empresaId, id], map: "roles_empresa_id_id_key")
   @@map("roles")
 }
 
 model Tercero {
   id                 Int                  @id(map: "terceros_pkey") @default(autoincrement())
+  empresaId          Int                  @map("empresa_id")
   tipoTercero        String               @map("tipo_tercero") @db.Text
-  documentoIdentidad String               @unique(map: "terceros_documento_identidad_key") @map("documento_identidad") @db.Text
+  documentoIdentidad String               @map("documento_identidad") @db.Text
   razonSocial        String               @map("razon_social") @db.Text
   direccion          String?              @db.Text
   telefono           String?              @db.Text
   email              String?              @db.Text
   tipoDocumentoSunat String?              @default("6") @map("tipo_documento_sunat") @db.Text
+  empresa            Empresa              @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "terceros_empresa_id_fkey")
   movimientos        MovimientoCabecera[] @relation("MovimientoTercero")
 
+  @@unique([empresaId, documentoIdentidad], map: "terceros_empresa_id_documento_identidad_key")
+  @@unique([empresaId, id], map: "terceros_empresa_id_id_key")
   @@map("terceros")
 }
 
 model TipoComprobante {
   id          Int     @id(map: "tipos_comprobante_pkey") @default(autoincrement())
-  codigoSunat String? @unique(map: "tipos_comprobante_codigo_sunat_key") @map("codigo_sunat") @db.Text
-  nombre      String  @unique(map: "tipos_comprobante_nombre_key") @db.Text
+  empresaId   Int     @map("empresa_id")
+  codigoSunat String? @map("codigo_sunat") @db.Text
+  nombre      String  @db.Text
+  empresa     Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tipos_comprobante_empresa_id_fkey")
 
+  @@unique([empresaId, codigoSunat], map: "tipos_comprobante_empresa_id_codigo_sunat_key")
+  @@unique([empresaId, nombre], map: "tipos_comprobante_empresa_id_nombre_key")
+  @@unique([empresaId, id], map: "tipos_comprobante_empresa_id_id_key")
   @@map("tipos_comprobante")
 }
 
 model TipoExistencia {
   id          Int    @id(map: "tipos_existencia_pkey") @default(autoincrement())
-  codigoSunat String @unique(map: "tipos_existencia_codigo_sunat_key") @map("codigo_sunat") @db.Text
+  empresaId   Int    @map("empresa_id")
+  codigoSunat String @map("codigo_sunat") @db.Text
   nombre      String @db.Text
+  empresa     Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tipos_existencia_empresa_id_fkey")
 
+  @@unique([empresaId, codigoSunat], map: "tipos_existencia_empresa_id_codigo_sunat_key")
+  @@unique([empresaId, id], map: "tipos_existencia_empresa_id_id_key")
   @@map("tipos_existencia")
 }
 
 model TipoOperacion {
   id             Int    @id(map: "tipos_operacion_pkey") @default(autoincrement())
-  codigoSunat    String @unique(map: "tipos_operacion_codigo_sunat_key") @map("codigo_sunat") @db.Text
+  empresaId      Int    @map("empresa_id")
+  codigoSunat    String @map("codigo_sunat") @db.Text
   nombre         String @db.Text
   tipoMovimiento String @map("tipo_movimiento") @db.Text
+  empresa        Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tipos_operacion_empresa_id_fkey")
 
+  @@unique([empresaId, codigoSunat], map: "tipos_operacion_empresa_id_codigo_sunat_key")
+  @@unique([empresaId, id], map: "tipos_operacion_empresa_id_id_key")
   @@map("tipos_operacion")
 }
 
 model TipoTercero {
   id     Int    @id(map: "tipos_tercero_pkey") @default(autoincrement())
-  nombre String @unique(map: "tipos_tercero_nombre_key") @db.Text
+  empresaId Int  @map("empresa_id")
+  nombre String @db.Text
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tipos_tercero_empresa_id_fkey")
 
+  @@unique([empresaId, nombre], map: "tipos_tercero_empresa_id_nombre_key")
+  @@unique([empresaId, id], map: "tipos_tercero_empresa_id_id_key")
   @@map("tipos_tercero")
 }
 
 model UnidadMedida {
   id     Int    @id(map: "unidades_medida_pkey") @default(autoincrement())
-  nombre String @unique(map: "unidades_medida_nombre_key") @db.Text
+  empresaId Int @map("empresa_id")
+  nombre String @db.Text
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "unidades_medida_empresa_id_fkey")
 
+  @@unique([empresaId, nombre], map: "unidades_medida_empresa_id_nombre_key")
+  @@unique([empresaId, id], map: "unidades_medida_empresa_id_id_key")
   @@map("unidades_medida")
 }
 
-model UsuarioRol {
-  usuarioId Int     @map("usuario_id")
-  rolId     Int     @map("rol_id")
-  usuario   Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "usuario_roles_usuario_id_fkey")
-  rol       Rol     @relation(fields: [rolId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "usuario_roles_rol_id_fkey")
+model UsuarioEmpresa {
+  usuarioId Int                  @map("usuario_id")
+  empresaId Int                  @map("empresa_id")
+  activo    Boolean              @default(true)
+  creadoEn  DateTime             @default(now()) @map("creado_en") @db.Timestamp(6)
+  usuario   Usuario              @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "usuarios_empresas_usuario_id_fkey")
+  empresa   Empresa              @relation(fields: [empresaId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "usuarios_empresas_empresa_id_fkey")
+  roles     UsuarioEmpresaRol[]
 
-  @@id([usuarioId, rolId], map: "usuario_roles_pkey")
-  @@map("usuario_roles")
+  @@id([usuarioId, empresaId], map: "usuarios_empresas_pkey")
+  @@index([empresaId], map: "usuarios_empresas_empresa_id_idx")
+  @@map("usuarios_empresas")
+}
+
+model UsuarioEmpresaRol {
+  usuarioId Int            @map("usuario_id")
+  empresaId Int            @map("empresa_id")
+  rolId     Int            @map("rol_id")
+  membresia UsuarioEmpresa @relation(fields: [usuarioId, empresaId], references: [usuarioId, empresaId], onDelete: Cascade, onUpdate: NoAction, map: "usuario_empresa_roles_membresia_fkey")
+  rol       Rol            @relation(fields: [empresaId, rolId], references: [empresaId, id], onDelete: Cascade, onUpdate: NoAction, map: "usuario_empresa_roles_rol_empresa_fkey")
+
+  @@id([usuarioId, empresaId, rolId], map: "usuario_empresa_roles_pkey")
+  @@index([empresaId, rolId], map: "usuario_empresa_roles_empresa_id_rol_id_idx")
+  @@map("usuario_empresa_roles")
 }
 
 model Usuario {
@@ -231,7 +331,7 @@ model Usuario {
   movimientos   MovimientoCabecera[] @relation("MovimientoUsuario")
   refreshTokens RefreshToken[]
   sesiones      UserSession[]
-  usuarioRoles  UsuarioRol[]
+  empresas      UsuarioEmpresa[]
 
   @@map("usuarios")
 }
