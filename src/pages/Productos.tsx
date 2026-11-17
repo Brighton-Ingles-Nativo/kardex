@@ -145,7 +145,7 @@ export default function Productos() {
   };
 
   const handleAddUnidad = async (nombre: string) => {
-    await fetch('/api/unidades', {
+    await authFetch('/api/unidades', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ nombre })

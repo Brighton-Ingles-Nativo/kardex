@@ -18,6 +18,7 @@ import Movimientos from '@/pages/Movimientos';
 import Kardex from '@/pages/Kardex';
 import Terceros from '@/pages/Terceros';
 import CentrosCosto from '@/pages/CentrosCosto';
+import EmpresasPage from '@/pages/admin/Empresas';
 import UsuariosPage from '@/pages/admin/Usuarios';
 import RolesPage from '@/pages/admin/Roles';
 import Configuracion from '@/pages/Configuracion';
@@ -25,6 +26,7 @@ import Configuracion from '@/pages/Configuracion';
 function NotificationBell() {
   const { usuario } = useAuth();
   const isSuperAdmin = usuario?.roles.some(role => role.nombre === 'SUPER_ADMIN');
+  const empresaActivaId = usuario?.empresaActivaId;
   const [pendientes, setPendientes] = React.useState(0);
 
   React.useEffect(() => {
@@ -40,7 +42,7 @@ function NotificationBell() {
     fetchPendientes();
     const interval = setInterval(fetchPendientes, 10000);
     return () => clearInterval(interval);
-  }, [isSuperAdmin]);
+  }, [empresaActivaId, isSuperAdmin]);
 
   if (!isSuperAdmin) return null;
 
@@ -72,6 +74,7 @@ function Layout({ children }: { children: React.ReactNode }) {
     '/centros-costo': 'Centro de Costo',
     '/admin/usuarios': 'Usuarios',
     '/admin/roles': 'Roles y Permisos',
+    '/admin/empresas': 'Empresas',
     '/configuracion': 'Configuración',
   };
   const currentPage = pageLabels[pathname] ?? 'Gestión de Inventario';
@@ -85,7 +88,7 @@ function Layout({ children }: { children: React.ReactNode }) {
             <SidebarTrigger className="-ml-1" />
             <span className="mx-1 hidden h-5 w-px bg-gray-200 sm:block" aria-hidden="true" />
             <nav aria-label="Ruta de navegación" className="flex min-w-0 items-center gap-2 text-sm">
-              <span className="hidden truncate text-gray-500 sm:inline">Palma del Río</span>
+              <span className="hidden truncate text-gray-500 sm:inline">{usuario?.empresas.find(empresa => empresa.id === usuario.empresaActivaId)?.nombre}</span>
               <ChevronRight className="hidden size-3.5 shrink-0 text-gray-400 sm:block" aria-hidden="true" />
               <span className="truncate font-medium text-gray-800">{currentPage}</span>
             </nav>
@@ -103,7 +106,7 @@ function Layout({ children }: { children: React.ReactNode }) {
             </div>
           )}
         </header>
-        <div className="min-w-0 flex-1 overflow-auto p-4 md:p-8">{children}</div>
+        <div key={usuario?.empresaActivaId} className="min-w-0 flex-1 overflow-auto p-4 md:p-8">{children}</div>
       </SidebarInset>
     </SidebarProvider>
   );
@@ -120,6 +123,7 @@ function AppRoutes() {
         <Route path="movimientos" element={<ProtectedRoute modulo="movimientos" accion="ver"><Movimientos /></ProtectedRoute>} />
         <Route path="kardex" element={<ProtectedRoute modulo="kardex" accion="ver"><Kardex /></ProtectedRoute>} />
         <Route path="centros-costo" element={<ProtectedRoute modulo="centros_costo" accion="ver"><CentrosCosto /></ProtectedRoute>} />
+        <Route path="admin/empresas" element={<ProtectedRoute modulo="empresas" accion="ver"><EmpresasPage /></ProtectedRoute>} />
         <Route path="admin/usuarios" element={<ProtectedRoute modulo="usuarios" accion="ver"><UsuariosPage /></ProtectedRoute>} />
         <Route path="admin/roles" element={<ProtectedRoute modulo="roles" accion="ver"><RolesPage /></ProtectedRoute>} />
         <Route path="configuracion" element={<Configuracion />} />
