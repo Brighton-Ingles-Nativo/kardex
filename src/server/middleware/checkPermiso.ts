@@ -12,7 +12,8 @@ export const checkPermiso = (modulo: string, accion: string) => {
     }
 
     const permisoRequerido = `${modulo}:${accion}`;
-    if (!req.usuario.permisos.includes(permisoRequerido)) {
+    const isSuperAdmin = req.usuario.roles?.some((role) => role.nombre === 'SUPER_ADMIN') ?? false;
+    if (!isSuperAdmin && !req.usuario.permisos.includes(permisoRequerido)) {
       return res.status(403).json({ 
         error: `Acceso denegado. Permiso requerido: ${permisoRequerido}`,
         code: 'FORBIDDEN'

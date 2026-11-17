@@ -1,34 +1,68 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth, authFetch } from '../../contexts/AuthContext';
 import { Users, Plus, Edit2, Key, UserX, UserCheck, Shield } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 
 
 
 interface Role { id: number; nombre: string }
+interface EmpresaAcceso {
+  id: number;
+  nombre: string;
+  roles: Role[];
+  permisos: string[];
+}
 interface Usuario {
   id: number;
   nombre: string;
   email: string;
   activo: boolean;
+  cuenta_activa?: boolean;
   creado_en: string;
   ultimo_login: string | null;
   roles: Role[];
 }
 
 export default function UsuariosPage() {
-  const { hasPermiso, usuario: currentUser } = useAuth();
+  const { hasPermiso, usuario: currentUser, cambiarEmpresa } = useAuth();
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
+  const [loadingRoles, setLoadingRoles] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [editingUser, setEditingUser] = useState<Usuario | null>(null);
   const [passwordUserId, setPasswordUserId] = useState<number | null>(null);
-  const [form, setForm] = useState({ nombre: '', email: '', password: '', roles: [] as number[] });
+  const [form, setForm] = useState({ nombre: '', email: '', password: '', empresaId: 0, roles: [] as number[] });
   const [newPassword, setNewPassword] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const rolesRequestId = useRef(0);
+
+  const assignableCompanies = ((currentUser?.empresas ?? []) as EmpresaAcceso[]).filter(company =>
+    company.roles.some(role => role.nombre === 'SUPER_ADMIN') || company.permisos.includes('usuarios:crear'),
+  );
+
+  const loadRolesForCompany = async (empresaId: number) => {
+    const requestId = ++rolesRequestId.current;
+    setLoadingRoles(true);
+    setRoles([]);
+    try {
+      const response = await authFetch('/api/roles', {
+        headers: { 'X-Empresa-Id': String(empresaId) },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'No se pudieron cargar los roles');
+      if (requestId === rolesRequestId.current) setRoles(data);
+    } catch (roleError) {
+      if (requestId === rolesRequestId.current) {
+        setError(roleError instanceof Error ? roleError.message : 'No se pudieron cargar los roles');
+      }
+    } finally {
+      if (requestId === rolesRequestId.current) setLoadingRoles(false);
+    }
+  };
 
   const fetchData = async () => {
     try {
@@ -49,9 +83,13 @@ export default function UsuariosPage() {
 
   const openCreate = () => {
     setEditingUser(null);
-    setForm({ nombre: '', email: '', password: '', roles: [] });
+    const empresaId = assignableCompanies.some(company => company.id === currentUser?.empresaActivaId)
+      ? currentUser?.empresaActivaId ?? 0
+      : assignableCompanies[0]?.id ?? 0;
+    setForm({ nombre: '', email: '', password: '', empresaId, roles: [] });
     setError('');
     setShowModal(true);
+    if (empresaId) void loadRolesForCompany(empresaId);
   };
 
   const openEdit = (user: Usuario) => {
@@ -60,6 +98,7 @@ export default function UsuariosPage() {
       nombre: user.nombre,
       email: user.email,
       password: '',
+      empresaId: currentUser?.empresaActivaId ?? 0,
       roles: user.roles.map(r => r.id),
     });
     setError('');
@@ -95,6 +134,7 @@ export default function UsuariosPage() {
 
       const res = await authFetch(url, {
         method: editingUser ? 'PUT' : 'POST',
+        headers: !editingUser ? { 'X-Empresa-Id': String(form.empresaId) } : undefined,
         body: JSON.stringify(body),
       });
 
@@ -104,7 +144,10 @@ export default function UsuariosPage() {
       }
 
       setShowModal(false);
-      fetchData();
+      if (!editingUser && form.empresaId !== currentUser?.empresaActivaId) {
+        cambiarEmpresa(form.empresaId);
+      }
+      await fetchData();
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -174,12 +217,12 @@ export default function UsuariosPage() {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-800">Usuarios</h1>
-            <p className="text-sm text-gray-500">{usuarios.length} usuarios registrados</p>
+            <p className="text-sm text-gray-500">{usuarios.length} cuentas con acceso a la empresa activa</p>
           </div>
         </div>
-        {hasPermiso('usuarios', 'crear') && (
+        {assignableCompanies.length > 0 && (
           <button onClick={openCreate} className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-xl text-sm font-medium transition-colors shadow-sm">
-            <Plus className="w-4 h-4" /> Nuevo Usuario
+            <Plus className="w-4 h-4" /> Agregar usuario
           </button>
         )}
       </div>
@@ -206,7 +249,8 @@ export default function UsuariosPage() {
                     </div>
                     <div>
                       <p className="font-medium text-gray-800 text-sm">{user.nombre}</p>
-                      <p className="text-xs text-gray-400">{user.email}</p>
+                  <p className="text-xs text-gray-400">{user.email}</p>
+                  {user.cuenta_activa === false && <p className="mt-0.5 text-xs font-medium text-red-600">Cuenta compartida desactivada</p>}
                     </div>
                   </div>
                 </td>
@@ -232,7 +276,7 @@ export default function UsuariosPage() {
                     user.activo ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600'
                   }`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${user.activo ? 'bg-green-500' : 'bg-red-400'}`} />
-                    {user.activo ? 'Activo' : 'Inactivo'}
+                    {user.activo ? 'Con acceso' : 'Sin acceso'}
                   </span>
                 </td>
                 <td className="px-5 py-4 text-sm text-gray-500">
@@ -252,7 +296,7 @@ export default function UsuariosPage() {
                           <button onClick={() => openPasswordChange(user.id)} title="Cambiar contraseña" className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors">
                             <Key className="w-4 h-4" />
                           </button>
-                          <button onClick={() => toggleActive(user)} title={user.activo ? 'Desactivar' : 'Activar'} className={`p-1.5 rounded-lg transition-colors ${user.activo ? 'text-gray-400 hover:text-red-600 hover:bg-red-50' : 'text-gray-400 hover:text-green-600 hover:bg-green-50'}`}>
+                          <button onClick={() => toggleActive(user)} title={user.activo ? 'Quitar acceso a esta empresa' : 'Dar acceso a esta empresa'} className={`p-1.5 rounded-lg transition-colors ${user.activo ? 'text-gray-400 hover:text-red-600 hover:bg-red-50' : 'text-gray-400 hover:text-green-600 hover:bg-green-50'}`}>
                             {user.activo ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
                           </button>
                         </>
@@ -270,11 +314,39 @@ export default function UsuariosPage() {
       <Dialog open={showModal} onOpenChange={(open) => { if (!open) setShowModal(false); }}>
           <DialogContent className="max-w-lg p-0">
             <DialogHeader className="border-b border-gray-100 px-6 py-4">
-              <DialogTitle>{editingUser ? 'Editar Usuario' : 'Nuevo Usuario'}</DialogTitle>
-              <DialogDescription className="sr-only">Formulario para crear o editar un usuario y asignar sus roles.</DialogDescription>
+              <DialogTitle>{editingUser ? 'Editar acceso' : 'Agregar usuario'}</DialogTitle>
+              <DialogDescription>
+                El usuario se agregará a la empresa seleccionada. Si el email ya existe, se añade el acceso a esa cuenta y conserva su contraseña.
+              </DialogDescription>
             </DialogHeader>
             <div className="p-6 space-y-4">
               {error && <div className="bg-red-50 text-red-600 text-sm px-4 py-2.5 rounded-xl">{error}</div>}
+              {!editingUser && (
+                <>
+                  <div>
+                    <label htmlFor="usuario-empresa-select" className="mb-1 block text-sm font-medium text-gray-700">Empresa donde tendrá acceso</label>
+                    <Select
+                      value={form.empresaId ? String(form.empresaId) : null}
+                      onValueChange={value => {
+                        const empresaId = Number(value);
+                        if (!Number.isSafeInteger(empresaId) || empresaId <= 0) return;
+                        setForm(previous => ({ ...previous, empresaId, roles: [] }));
+                        setError('');
+                        void loadRolesForCompany(empresaId);
+                      }}
+                      items={assignableCompanies.map(company => ({ value: String(company.id), label: company.nombre }))}
+                    >
+                      <SelectTrigger id="usuario-empresa-select"><SelectValue placeholder="Selecciona una empresa" /></SelectTrigger>
+                      <SelectContent>
+                        {assignableCompanies.map(company => (
+                          <SelectItem key={company.id} value={String(company.id)}>{company.nombre}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                </>
+              )}
               
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
@@ -282,19 +354,20 @@ export default function UsuariosPage() {
               </div>
               
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Email de la cuenta</label>
                 <input type="email" value={form.email} onChange={e => setForm({...form, email: e.target.value})} className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400" placeholder="usuario@email.com" />
               </div>
               
-              {!editingUser && (
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Contraseña</label>
-                  <input type="password" value={form.password} onChange={e => setForm({...form, password: e.target.value})} className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400" placeholder="Mínimo 6 caracteres" />
-                </div>
-              )}
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Contraseña para una cuenta nueva</label>
+                    <input type="password" value={form.password} onChange={e => setForm({...form, password: e.target.value})} className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400" placeholder="Déjala vacía si la cuenta ya existe" />
+                  </div>
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Roles</label>
+                {loadingRoles ? (
+                  <p className="col-span-2 text-sm text-gray-500">Cargando roles de la empresa…</p>
+                ) : (
                 <div className="grid grid-cols-2 gap-2">
                   {roles.map(role => (
                     <label key={role.id} className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border cursor-pointer transition-all text-sm ${
@@ -308,11 +381,12 @@ export default function UsuariosPage() {
                     </label>
                   ))}
                 </div>
+                )}
               </div>
             </div>
             <DialogFooter className="mt-0 border-t border-gray-100 bg-gray-50/70 px-6 py-4">
               <button type="button" onClick={() => setShowModal(false)} className="inline-flex min-h-10 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">Cancelar</button>
-              <button type="button" onClick={handleSave} disabled={saving || !form.nombre || !form.email || (!editingUser && !form.password)} className="inline-flex min-h-10 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-medium text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:opacity-50">
+              <button type="button" onClick={handleSave} disabled={saving || loadingRoles || !form.nombre || !form.email || (!editingUser && !form.empresaId)} className="inline-flex min-h-10 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-medium text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:opacity-50">
                 {saving ? 'Guardando...' : editingUser ? 'Actualizar' : 'Crear Usuario'}
               </button>
             </DialogFooter>
@@ -324,7 +398,7 @@ export default function UsuariosPage() {
           <DialogContent className="max-w-sm p-0">
             <DialogHeader className="border-b border-gray-100 px-6 py-4">
               <DialogTitle>Cambiar Contraseña</DialogTitle>
-              <DialogDescription className="sr-only">Formulario para establecer una contraseña nueva.</DialogDescription>
+              <DialogDescription>Cambiarás la contraseña de la cuenta compartida y se cerrarán sus sesiones en todas las empresas.</DialogDescription>
             </DialogHeader>
             <div className="p-6 space-y-4">
               {error && <div className="bg-red-50 text-red-600 text-sm px-4 py-2.5 rounded-xl">{error}</div>}

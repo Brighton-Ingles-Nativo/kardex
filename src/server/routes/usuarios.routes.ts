@@ -1,40 +1,42 @@
 import { Router, type Response } from 'express';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { prisma } from '../prisma.js';
 import { isUniqueConstraintError, parseId, toApiShape } from '../orm-utils.js';
-import { type AuthRequest, verifySession } from '../middleware/auth.js';
+import { type AuthRequest } from '../middleware/auth.js';
 import { checkPermiso } from '../middleware/checkPermiso.js';
 
 const router = Router();
-router.use(verifySession);
 
-function userResponse<T extends { usuarioRoles: { rol: { id: number; nombre: string } }[] }>(user: T) {
-  const { usuarioRoles, ...fields } = user;
-  return toApiShape({ ...fields, roles: usuarioRoles.map(({ rol }) => rol) });
+function parseRoleIds(value: unknown): number[] | null {
+  if (!Array.isArray(value)) return [];
+  const ids = value.map(Number);
+  if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) return null;
+  return [...new Set(ids)];
 }
 
-const userRoleSelection = { usuarioRoles: { select: { rol: { select: { id: true, nombre: true } } } } } as const;
-
-function toBoolean(value: unknown): boolean {
-  if (typeof value === 'string') return value.toLowerCase() === 'true';
-  return Boolean(value);
-}
-
-router.get('/', checkPermiso('usuarios', 'ver'), async (_req: AuthRequest, res: Response) => {
-  try {
-    const users = await prisma.usuario.findMany({
-      select: {
-        id: true,
-        nombre: true,
-        email: true,
-        activo: true,
-        creadoEn: true,
-        ultimoLogin: true,
-        ...userRoleSelection,
+async function listCompanyUsers(empresaId: number) {
+  const memberships = await prisma.usuarioEmpresa.findMany({
+    where: { empresaId },
+    include: {
+      usuario: {
+        select: { id: true, nombre: true, email: true, activo: true, creadoEn: true, ultimoLogin: true },
       },
-      orderBy: { id: 'asc' },
-    });
-    return res.json(users.map((user) => userResponse(user)));
+      roles: { include: { rol: { select: { id: true, nombre: true } } } },
+    },
+    orderBy: { usuarioId: 'asc' },
+  });
+
+  return toApiShape(memberships.map(({ usuario, roles, activo }) => ({
+    ...usuario,
+    activo,
+    cuentaActiva: usuario.activo,
+    roles: roles.map(({ rol }) => rol),
+  })));
+}
+
+router.get('/', checkPermiso('usuarios', 'ver'), async (req: AuthRequest, res: Response) => {
+  try {
+    return res.json(await listCompanyUsers(req.empresaId!));
   } catch (error) {
     return res.status(500).json({ error: String(error) });
   }
@@ -42,35 +44,66 @@ router.get('/', checkPermiso('usuarios', 'ver'), async (_req: AuthRequest, res: 
 
 router.post('/', checkPermiso('usuarios', 'crear'), async (req: AuthRequest, res: Response) => {
   const { nombre, email, password, roles = [] } = req.body;
-  if (!nombre || !email || !password) return res.status(400).json({ error: 'Nombre, email y contraseña son requeridos' });
-  if (password.length < 6) return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
+  if (!nombre || !email) return res.status(400).json({ error: 'Nombre y email son requeridos' });
+  if (password && String(password).length < 6) return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
+  const roleIds = parseRoleIds(roles);
+  if (!roleIds) return res.status(400).json({ error: 'La lista de roles no es válida' });
 
+  const empresaId = req.empresaId!;
   try {
-    const passwordHash = await bcrypt.hash(password, 10);
-    const user = await prisma.$transaction(async (tx) => {
-      const created = await tx.usuario.create({
-        data: { nombre: String(nombre).trim(), email: String(email).toLowerCase().trim(), passwordHash },
-        select: { id: true, nombre: true, email: true, activo: true, creadoEn: true },
+    const result = await prisma.$transaction(async (tx) => {
+      const normalizedEmail = String(email).toLowerCase().trim();
+      const validRoles = await tx.rol.findMany({
+        where: { empresaId, id: { in: roleIds } },
+        select: { id: true },
       });
-      if (Array.isArray(roles) && roles.length) {
-        await tx.usuarioRol.createMany({
-          data: roles.map((id: unknown) => ({ usuarioId: created.id, rolId: Number(id) })),
+      if (validRoles.length !== roleIds.length) {
+        return { error: 'Uno o más roles no pertenecen a esta empresa', status: 400 as const };
+      }
+
+      let user = await tx.usuario.findUnique({ where: { email: normalizedEmail } });
+      if (user && !user.activo) {
+        return { error: 'La cuenta asociada a este email está desactivada', status: 403 as const };
+      }
+      if (!user) {
+        if (!password || String(password).length < 6) {
+          return { error: 'La contraseña debe tener al menos 6 caracteres', status: 400 as const };
+        }
+        user = await tx.usuario.create({
+          data: {
+            nombre: String(nombre).trim(),
+            email: normalizedEmail,
+            passwordHash: await bcrypt.hash(String(password), 10),
+          },
+        });
+      }
+
+      const existingMembership = await tx.usuarioEmpresa.findUnique({
+        where: { usuarioId_empresaId: { usuarioId: user.id, empresaId } },
+      });
+      if (existingMembership?.activo) {
+        return { error: 'Este usuario ya pertenece a la empresa', status: 409 as const };
+      }
+
+      await tx.usuarioEmpresa.upsert({
+        where: { usuarioId_empresaId: { usuarioId: user.id, empresaId } },
+        create: { usuarioId: user.id, empresaId, activo: true },
+        update: { activo: true },
+      });
+      await tx.usuarioEmpresaRol.deleteMany({ where: { usuarioId: user.id, empresaId } });
+      if (roleIds.length) {
+        await tx.usuarioEmpresaRol.createMany({
+          data: roleIds.map((rolId) => ({ usuarioId: user.id, empresaId, rolId })),
           skipDuplicates: true,
         });
       }
-      return tx.usuario.findUniqueOrThrow({
-        where: { id: created.id },
-        select: {
-          id: true,
-          nombre: true,
-          email: true,
-          activo: true,
-          creadoEn: true,
-          ...userRoleSelection,
-        },
-      });
+      return { userId: user.id };
     });
-    return res.json(userResponse(user));
+
+    if ('error' in result) return res.status(result.status).json({ error: result.error });
+    const users = await listCompanyUsers(empresaId);
+    const user = users.find(({ id }) => id === result.userId);
+    return res.json(user);
   } catch (error) {
     if (isUniqueConstraintError(error)) return res.status(400).json({ error: 'El email ya está registrado' });
     return res.status(500).json({ error: String(error) });
@@ -79,71 +112,65 @@ router.post('/', checkPermiso('usuarios', 'crear'), async (req: AuthRequest, res
 
 router.put('/:id', checkPermiso('usuarios', 'editar'), async (req: AuthRequest, res: Response) => {
   const userId = parseId(req.params.id);
+  const empresaId = req.empresaId!;
   if (!userId) return res.status(400).json({ error: 'ID de usuario inválido' });
   const { nombre, email, activo, roles } = req.body;
+  const roleIds = roles === undefined ? undefined : parseRoleIds(roles);
+  if (roleIds === null) return res.status(400).json({ error: 'La lista de roles no es válida' });
 
   try {
-    const updated = await prisma.$transaction(async (tx) => {
-      const existing = await tx.usuario.findUnique({
-        where: { id: userId },
-        select: {
-          id: true,
-          usuarioRoles: { select: { rol: { select: { nombre: true } } } },
-        },
+    const result = await prisma.$transaction(async (tx) => {
+      const membership = await tx.usuarioEmpresa.findUnique({
+        where: { usuarioId_empresaId: { usuarioId: userId, empresaId } },
+        include: { roles: { include: { rol: { select: { nombre: true } } } } },
       });
-      if (!existing) {
-        if (Array.isArray(roles) && roles.length) {
-          await tx.usuarioRol.createMany({
-            data: roles.map((id: unknown) => ({ usuarioId: userId, rolId: Number(id) })),
-            skipDuplicates: true,
-          });
-        }
-        return { missing: true as const };
-      }
-      const isSuperAdmin = existing.usuarioRoles.some(({ rol }) => rol.nombre === 'SUPER_ADMIN');
+      if (!membership) return { error: 'Usuario no encontrado en esta empresa', status: 404 as const };
+
+      const isSuperAdmin = membership.roles.some(({ rol }) => rol.nombre === 'SUPER_ADMIN');
       if (isSuperAdmin && !req.usuario?.permisos.includes('roles:editar')) {
         return { error: 'No tiene permisos para editar un SUPER_ADMIN', status: 403 as const };
       }
 
-      await tx.usuario.update({
-        where: { id: userId },
-        data: {
-          ...(nombre !== undefined ? { nombre: String(nombre).trim() } : {}),
-          ...(email !== undefined ? { email: String(email).toLowerCase().trim() } : {}),
-          ...(activo !== undefined ? { activo: activo === null ? null : toBoolean(activo) } : {}),
-        },
-      });
-      if (activo !== undefined && !toBoolean(activo)) {
-        await tx.userSession.deleteMany({ where: { usuarioId: userId } });
-        await tx.refreshToken.deleteMany({ where: { usuarioId: userId } });
+      if (roleIds !== undefined) {
+        const validRoles = await tx.rol.findMany({
+          where: { empresaId, id: { in: roleIds } },
+          select: { id: true },
+        });
+        if (validRoles.length !== roleIds.length) {
+          return { error: 'Uno o más roles no pertenecen a esta empresa', status: 400 as const };
+        }
       }
-      if (Array.isArray(roles)) {
-        await tx.usuarioRol.deleteMany({ where: { usuarioId: userId } });
-        if (roles.length) {
-          await tx.usuarioRol.createMany({
-            data: roles.map((id: unknown) => ({ usuarioId: userId, rolId: Number(id) })),
+
+      if (nombre !== undefined || email !== undefined) {
+        await tx.usuario.update({
+          where: { id: userId },
+          data: {
+            ...(nombre !== undefined ? { nombre: String(nombre).trim() } : {}),
+            ...(email !== undefined ? { email: String(email).toLowerCase().trim() } : {}),
+          },
+        });
+      }
+      if (activo !== undefined) {
+        await tx.usuarioEmpresa.update({
+          where: { usuarioId_empresaId: { usuarioId: userId, empresaId } },
+          data: { activo: activo === null ? false : String(activo).toLowerCase() === 'true' },
+        });
+      }
+      if (roleIds !== undefined) {
+        await tx.usuarioEmpresaRol.deleteMany({ where: { usuarioId: userId, empresaId } });
+        if (roleIds.length) {
+          await tx.usuarioEmpresaRol.createMany({
+            data: roleIds.map((rolId) => ({ usuarioId: userId, empresaId, rolId })),
             skipDuplicates: true,
           });
         }
       }
-      const user = await tx.usuario.findUniqueOrThrow({
-        where: { id: userId },
-        select: {
-          id: true,
-          nombre: true,
-          email: true,
-          activo: true,
-          creadoEn: true,
-          ultimoLogin: true,
-          ...userRoleSelection,
-        },
-      });
-      return { user };
+      return { userId };
     });
 
-    if ('missing' in updated) return res.json({ roles: [] });
-    if ('error' in updated) return res.status(updated.status).json({ error: updated.error });
-    return res.json(userResponse(updated.user));
+    if ('error' in result) return res.status(result.status).json({ error: result.error });
+    const users = await listCompanyUsers(empresaId);
+    return res.json(users.find(({ id }) => id === result.userId));
   } catch (error) {
     if (isUniqueConstraintError(error)) return res.status(400).json({ error: 'El email ya está registrado' });
     return res.status(500).json({ error: String(error) });
@@ -154,14 +181,18 @@ router.put('/:id/password', checkPermiso('usuarios', 'editar'), async (req: Auth
   const userId = parseId(req.params.id);
   const { password } = req.body;
   if (!userId) return res.status(400).json({ error: 'ID de usuario inválido' });
-  if (!password || password.length < 6) {
+  if (!password || String(password).length < 6) {
     return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
   }
 
   try {
-    const passwordHash = await bcrypt.hash(password, 10);
+    const membership = await prisma.usuarioEmpresa.findUnique({
+      where: { usuarioId_empresaId: { usuarioId: userId, empresaId: req.empresaId! } },
+    });
+    if (!membership) return res.status(404).json({ error: 'Usuario no encontrado en esta empresa' });
+    const passwordHash = await bcrypt.hash(String(password), 10);
     await prisma.$transaction([
-      prisma.usuario.updateMany({ where: { id: userId }, data: { passwordHash } }),
+      prisma.usuario.update({ where: { id: userId }, data: { passwordHash } }),
       prisma.userSession.deleteMany({ where: { usuarioId: userId } }),
       prisma.refreshToken.deleteMany({ where: { usuarioId: userId } }),
     ]);
@@ -174,14 +205,14 @@ router.put('/:id/password', checkPermiso('usuarios', 'editar'), async (req: Auth
 router.delete('/:id', checkPermiso('usuarios', 'eliminar'), async (req: AuthRequest, res: Response) => {
   const userId = parseId(req.params.id);
   if (!userId) return res.status(400).json({ error: 'ID de usuario inválido' });
-  if (userId === req.usuario?.id) return res.status(400).json({ error: 'No puede desactivar su propia cuenta' });
+  if (userId === req.usuario?.id) return res.status(400).json({ error: 'No puede quitar su propio acceso a la empresa' });
 
   try {
-    await prisma.$transaction([
-      prisma.usuario.updateMany({ where: { id: userId }, data: { activo: false } }),
-      prisma.userSession.deleteMany({ where: { usuarioId: userId } }),
-      prisma.refreshToken.deleteMany({ where: { usuarioId: userId } }),
-    ]);
+    const result = await prisma.usuarioEmpresa.updateMany({
+      where: { usuarioId: userId, empresaId: req.empresaId! },
+      data: { activo: false },
+    });
+    if (!result.count) return res.status(404).json({ error: 'Usuario no encontrado en esta empresa' });
     return res.json({ success: true });
   } catch (error) {
     return res.status(500).json({ error: String(error) });

@@ -1,4 +1,4 @@
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { prisma } from './prisma.js';
 
 const permissions = [
@@ -24,6 +24,10 @@ const permissions = [
   ['usuarios', 'crear', 'Crear usuarios'],
   ['usuarios', 'editar', 'Editar usuarios'],
   ['usuarios', 'eliminar', 'Desactivar usuarios'],
+  ['empresas', 'ver', 'Ver empresas disponibles'],
+  ['empresas', 'crear', 'Crear empresas'],
+  ['empresas', 'editar', 'Editar empresas'],
+  ['empresas', 'eliminar', 'Desactivar empresas'],
   ['roles', 'ver', 'Ver roles'],
   ['roles', 'crear', 'Crear roles'],
   ['roles', 'editar', 'Editar roles y sus permisos'],
@@ -58,24 +62,50 @@ export async function initAuthTables() {
       skipDuplicates: true,
     });
 
-    for (const role of defaultRoles) {
-      await tx.rol.upsert({ where: { nombre: role.nombre }, create: role, update: {} });
+    await Promise.all([
+      tx.empresa.upsert({
+        where: { codigo: 'PALMA_DEL_RIO' },
+        create: { codigo: 'PALMA_DEL_RIO', nombre: 'Palma del Río' },
+        update: {},
+      }),
+      tx.empresa.upsert({
+        where: { codigo: 'BRIGHTON' },
+        create: { codigo: 'BRIGHTON', nombre: 'Brighton' },
+        update: {},
+      }),
+    ]);
+    const companies = await tx.empresa.findMany({ where: { activo: true }, select: { id: true, codigo: true } });
+
+    const existingRoles = await tx.rol.findMany({
+      where: { empresaId: { in: companies.map(({ id }) => id) }, nombre: { in: defaultRoles.map(({ nombre }) => nombre) } },
+      select: { id: true, empresaId: true, nombre: true },
+    });
+    const existingRoleKeys = new Set(existingRoles.map((role) => `${role.empresaId}:${role.nombre}`));
+    const createdRoleIds = new Set<number>();
+
+    for (const company of companies) {
+      for (const role of defaultRoles) {
+        if (existingRoleKeys.has(`${company.id}:${role.nombre}`)) continue;
+        const createdRole = await tx.rol.create({ data: { ...role, empresaId: company.id } });
+        createdRoleIds.add(createdRole.id);
+      }
     }
 
     const [allPermissions, roles] = await Promise.all([
       tx.permiso.findMany({ select: { id: true, modulo: true, accion: true } }),
       tx.rol.findMany({
-        where: { nombre: { in: defaultRoles.map(({ nombre }) => nombre) } },
-        select: { id: true, nombre: true },
+        where: { empresaId: { in: companies.map(({ id }) => id) }, nombre: { in: defaultRoles.map(({ nombre }) => nombre) } },
+        select: { id: true, empresaId: true, nombre: true },
       }),
     ]);
-    const roleIds = new Map(roles.map((role) => [role.nombre, role.id]));
     const rolePermissionPairs = allPermissions.flatMap((permission) =>
       roles
-        .filter((role) => roleHasPermission(role.nombre, permission.modulo, permission.accion))
-        .map((role) => ({ rolId: role.id, permisoId: permission.id })),
+        .filter((role) => createdRoleIds.has(role.id) && roleHasPermission(role.nombre, permission.modulo, permission.accion))
+        .map((role) => ({ empresaId: role.empresaId, rolId: role.id, permisoId: permission.id })),
     );
-    await tx.rolPermiso.createMany({ data: rolePermissionPairs, skipDuplicates: true });
+    if (rolePermissionPairs.length) {
+      await tx.rolPermiso.createMany({ data: rolePermissionPairs, skipDuplicates: true });
+    }
 
     const adminEmail = 'admin@kardex.com';
     let admin = await tx.usuario.findUnique({ where: { email: adminEmail }, select: { id: true } });
@@ -89,12 +119,34 @@ export async function initAuthTables() {
         select: { id: true },
       });
     }
-    const superAdminId = roleIds.get('SUPER_ADMIN');
-    if (superAdminId) {
-      await tx.usuarioRol.createMany({
-        data: [{ usuarioId: admin.id, rolId: superAdminId }],
-        skipDuplicates: true,
-      });
+
+    // Keep the bootstrap account recoverable on existing databases too. If it
+    // has no active company membership, it cannot sign in to reach company setup.
+    const activeMembershipCount = await tx.usuarioEmpresa.count({
+      where: { usuarioId: admin.id, activo: true, empresa: { activo: true } },
+    });
+    if (activeMembershipCount === 0) {
+      const initialCompanies = companies.filter(({ codigo }) => ['PALMA_DEL_RIO', 'BRIGHTON'].includes(codigo));
+      for (const company of initialCompanies) {
+        const superAdminRole = roles.find((role) => role.empresaId === company.id && role.nombre === 'SUPER_ADMIN');
+        if (!superAdminRole) continue;
+        await tx.usuarioEmpresa.upsert({
+          where: { usuarioId_empresaId: { usuarioId: admin.id, empresaId: company.id } },
+          create: { usuarioId: admin.id, empresaId: company.id },
+          update: { activo: true },
+        });
+        await tx.usuarioEmpresaRol.upsert({
+          where: {
+            usuarioId_empresaId_rolId: {
+              usuarioId: admin.id,
+              empresaId: company.id,
+              rolId: superAdminRole.id,
+            },
+          },
+          create: { usuarioId: admin.id, empresaId: company.id, rolId: superAdminRole.id },
+          update: {},
+        });
+      }
     }
   });
 
