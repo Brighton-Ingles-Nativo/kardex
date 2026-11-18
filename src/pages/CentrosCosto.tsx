@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Edit2, Trash2, TrendingUp, TrendingDown, DollarSign, ToggleLeft, ToggleRight } from 'lucide-react';
+import { Plus, Edit2, Trash2, TrendingUp, TrendingDown, Coins, ToggleLeft, ToggleRight } from 'lucide-react';
 import { useAuth, authFetch } from '../contexts/AuthContext';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { useConfirmDialog } from '../hooks/use-confirm-dialog';
@@ -161,7 +161,7 @@ export default function CentrosCosto() {
       <div className="flex justify-between items-center">
         <div className="flex items-center space-x-3">
           <div className="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center">
-            <DollarSign className="w-5 h-5 text-indigo-600" />
+            <Coins className="w-5 h-5 text-indigo-600" />
           </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Centro de Costo</h1>
@@ -266,7 +266,7 @@ export default function CentrosCosto() {
               {centros.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-6 py-10 text-center text-gray-400">
-                    <DollarSign className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                    <Coins className="w-8 h-8 mx-auto mb-2 opacity-30" />
                     No hay centros de costo registrados. Crea el primero.
                   </td>
                 </tr>
@@ -412,7 +412,7 @@ export default function CentrosCosto() {
 
           {!selectedCentro && (
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 py-20 text-center">
-              <DollarSign className="w-10 h-10 mx-auto text-gray-300 mb-3" />
+              <Coins className="w-10 h-10 mx-auto text-gray-300 mb-3" />
               <p className="text-gray-400 text-sm">Selecciona un centro de costo para ver su reporte</p>
             </div>
           )}
@@ -424,7 +424,7 @@ export default function CentrosCosto() {
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
-                <DollarSign className="size-5 text-indigo-600" aria-hidden="true" />
+                <Coins className="size-5 text-indigo-600" aria-hidden="true" />
                 {editingId ? 'Editar Centro de Costo' : 'Nuevo Centro de Costo'}
               </DialogTitle>
               <DialogDescription className="sr-only">Formulario para crear o editar un centro de costo.</DialogDescription>

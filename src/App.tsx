@@ -12,6 +12,7 @@ import { NoticeProvider } from '@/contexts/NoticeContext';
 import AppSidebar from '@/components/AppSidebar';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import Login from '@/pages/Login';
+import PerfilPage from '@/pages/Perfil';
 import Dashboard from '@/pages/Dashboard';
 import Productos from '@/pages/Productos';
 import Movimientos from '@/pages/Movimientos';
@@ -67,6 +68,7 @@ function Layout({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const pageLabels: Record<string, string> = {
     '/': 'Dashboard',
+    '/perfil': 'Mi perfil',
     '/productos': 'Productos',
     '/terceros': 'Directorio',
     '/movimientos': 'Movimientos',
@@ -118,6 +120,7 @@ function AppRoutes() {
       <Route path="/login" element={<Login />} />
       <Route element={<ProtectedRoute><Layout><Outlet /></Layout></ProtectedRoute>}>
         <Route index element={<ProtectedRoute modulo="dashboard" accion="ver"><Dashboard /></ProtectedRoute>} />
+        <Route path="perfil" element={<PerfilPage />} />
         <Route path="productos" element={<ProtectedRoute modulo="productos" accion="ver"><Productos /></ProtectedRoute>} />
         <Route path="terceros" element={<ProtectedRoute modulo="terceros" accion="ver"><Terceros /></ProtectedRoute>} />
         <Route path="movimientos" element={<ProtectedRoute modulo="movimientos" accion="ver"><Movimientos /></ProtectedRoute>} />

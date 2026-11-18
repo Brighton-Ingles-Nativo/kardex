@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../prisma.js';
-import { toApiShape } from '../orm-utils.js';
+import { isUniqueConstraintError, toApiShape } from '../orm-utils.js';
 import {
   type AuthRequest,
   clearAuthCookies,
@@ -19,6 +19,10 @@ const router = Router();
 const loginAttempts = new Map<string, { count: number; lastAttempt: number }>();
 const MAX_ATTEMPTS = 5;
 const BLOCK_DURATION = 15 * 60 * 1000;
+
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+$/.test(value);
+}
 
 async function getCompanyAccess(usuarioId: number) {
   const memberships = await prisma.usuarioEmpresa.findMany({
@@ -226,6 +230,68 @@ router.get('/me', verifySession, async (req: AuthRequest, res: Response) => {
     }));
   } catch (error) {
     return res.status(500).json({ error: String(error) });
+  }
+});
+
+router.patch('/me', verifySession, async (req: AuthRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim() : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+
+  if (!nombre || !email) {
+    return res.status(400).json({ error: 'Nombre y correo electrónico son requeridos' });
+  }
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: 'Ingresa un correo electrónico válido' });
+  }
+
+  try {
+    const usuario = await prisma.usuario.update({
+      where: { id: req.usuario!.id },
+      data: { nombre, email },
+      select: { id: true, nombre: true, email: true, creadoEn: true, ultimoLogin: true },
+    });
+    return res.json(toApiShape(usuario));
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return res.status(409).json({ error: 'Ese correo electrónico ya está registrado' });
+    }
+    return res.status(500).json({ error: 'No se pudo actualizar el perfil' });
+  }
+});
+
+router.put('/me/password', verifySession, async (req: AuthRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const currentPassword = req.body?.currentPassword;
+  const newPassword = req.body?.newPassword;
+
+  if (typeof currentPassword !== 'string' || !currentPassword) {
+    return res.status(400).json({ error: 'Ingresa tu contraseña actual' });
+  }
+  if (typeof newPassword !== 'string' || newPassword.length < 6) {
+    return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 6 caracteres' });
+  }
+  if (!req.sesion) return res.status(401).json({ error: 'Sesión requerida' });
+
+  try {
+    const usuario = await prisma.usuario.findUnique({
+      where: { id: req.usuario!.id },
+      select: { passwordHash: true },
+    });
+    if (!usuario) return res.status(404).json({ error: 'Usuario no encontrado' });
+    if (!(await bcrypt.compare(currentPassword, usuario.passwordHash))) {
+      return res.status(400).json({ error: 'La contraseña actual no es correcta' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await prisma.$transaction([
+      prisma.usuario.update({ where: { id: req.usuario!.id }, data: { passwordHash } }),
+      prisma.userSession.deleteMany({ where: { usuarioId: req.usuario!.id, id: { not: req.sesion.id } } }),
+      prisma.refreshToken.deleteMany({ where: { usuarioId: req.usuario!.id } }),
+    ]);
+    return res.json({ success: true });
+  } catch (error) {
+    return res.status(500).json({ error: 'No se pudo actualizar la contraseña' });
   }
 });
 

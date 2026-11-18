@@ -340,7 +340,7 @@ export default function Productos() {
                       {prod.stock_actual}
                     </span>
                   </td>
-                  <td className="px-6 py-4 text-right">${prod.costo_promedio.toFixed(4)}</td>
+                  <td className="px-6 py-4 text-right">S/ {prod.costo_promedio.toFixed(4)}</td>
                   <td className="px-6 py-4 text-right">
                     {hasPermiso('productos', 'editar') && (
                       <button onClick={() => handleEdit(prod)} className="text-blue-600 hover:text-blue-800 mr-3" title="Editar">

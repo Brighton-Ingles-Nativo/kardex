@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Package, DollarSign, ArrowRightLeft, AlertTriangle } from 'lucide-react';
+import { Package, Coins, ArrowRightLeft, AlertTriangle } from 'lucide-react';
 import { authFetch } from '../contexts/AuthContext';
 
 export default function Dashboard() {
@@ -30,11 +30,11 @@ export default function Dashboard() {
         
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex items-center">
           <div className="p-3 rounded-full bg-green-50 text-green-600 mr-4">
-            <DollarSign className="w-6 h-6" />
+            <Coins className="w-6 h-6" />
           </div>
           <div>
             <p className="text-sm font-medium text-gray-500">Valor Inventario</p>
-            <p className="text-2xl font-bold text-gray-900">${stats.valorInventario.toFixed(2)}</p>
+            <p className="text-2xl font-bold text-gray-900">S/ {stats.valorInventario.toFixed(2)}</p>
           </div>
         </div>
 

@@ -5,7 +5,7 @@ import {
   Building2,
   Check,
   ChevronsUpDown,
-  DollarSign,
+  Coins,
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
@@ -140,6 +140,11 @@ function UserMenu() {
           </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem render={<Link to="/perfil" />}>
+          <User aria-hidden="true" />
+          Mi perfil
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void logout()} className="text-red-600 data-highlighted:text-red-700">
           <LogOut aria-hidden="true" />
           Cerrar sesión
@@ -158,7 +163,7 @@ export default function AppSidebar() {
     { to: '/terceros', icon: Users, label: 'Directorio', modulo: 'terceros' },
     { to: '/movimientos', icon: ArrowRightLeft, label: 'Movimientos', modulo: 'movimientos' },
     { to: '/kardex', icon: FileSpreadsheet, label: 'Kardex', modulo: 'kardex' },
-    { to: '/centros-costo', icon: DollarSign, label: 'Centro de Costo', modulo: 'centros_costo' },
+    { to: '/centros-costo', icon: Coins, label: 'Centro de Costo', modulo: 'centros_costo' },
   ];
   const adminItems: NavItem[] = [
     { to: '/admin/empresas', icon: Building2, label: 'Empresas', modulo: 'empresas' },
