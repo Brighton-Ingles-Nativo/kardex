@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, CheckCircle, XCircle, Edit2, Trash2, FileText, Upload, Printer, Download } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Plus, CheckCircle, XCircle, Edit2, Trash2, FileText, Upload, Printer, Download, RefreshCw } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import SearchableSelect from '../components/SearchableSelect';
 import ManageOptionsModal from '../components/ManageOptionsModal';
@@ -8,12 +9,50 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../compon
 import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
 
+type MovimientosTab = 'REGISTRAR' | 'HISTORIAL' | 'SOLICITUDES_ANULACION';
+
+interface SolicitudAnulacion {
+  id: number;
+  fecha: string | null;
+  tipo_operacion: string;
+  tipo_comprobante: string | null;
+  serie_comprobante: string | null;
+  numero_comprobante: string | null;
+  observaciones: string | null;
+  tercero_nombre: string | null;
+  tercero_documento: string | null;
+  usuario_nombre: string | null;
+  area_nombre: string | null;
+  proyecto_nombre: string | null;
+  centro_costo_nombre: string | null;
+  detalles: {
+    id: number;
+    cantidad: number;
+    producto_codigo: string | null;
+    producto_nombre: string | null;
+    unidad_medida: string | null;
+  }[];
+}
+
+function formatMovementDate(value: string | null): string {
+  if (!value) return 'Sin fecha';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? 'Sin fecha'
+    : date.toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 export default function Movimientos() {
   const { hasPermiso, usuario } = useAuth();
   const { confirm, confirmDialog } = useConfirmDialog();
   const { notify } = useNotice();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isSuperAdmin = usuario?.roles?.some((r: any) => r.nombre === 'SUPER_ADMIN') || false;
-  const [activeTab, setActiveTab] = useState<'REGISTRAR' | 'HISTORIAL'>('REGISTRAR');
+  const [activeTab, setActiveTab] = useState<MovimientosTab>(() =>
+    searchParams.get('tab') === 'solicitudes-anulacion' && isSuperAdmin
+      ? 'SOLICITUDES_ANULACION'
+      : hasPermiso('movimientos', 'crear') ? 'REGISTRAR' : 'HISTORIAL',
+  );
   const [productos, setProductos] = useState<any[]>([]);
   const [terceros, setTerceros] = useState<any[]>([]);
   const [areas, setAreas] = useState<any[]>([]);
@@ -22,6 +61,9 @@ export default function Movimientos() {
   const [tiposComprobante, setTiposComprobante] = useState<any[]>([]);
   const [tiposOperacion, setTiposOperacion] = useState<any[]>([]);
   const [historial, setHistorial] = useState<any[]>([]);
+  const [solicitudesAnulacion, setSolicitudesAnulacion] = useState<SolicitudAnulacion[]>([]);
+  const [isLoadingSolicitudes, setIsLoadingSolicitudes] = useState(false);
+  const [solicitudesError, setSolicitudesError] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [manageModal, setManageModal] = useState<{
     isOpen: boolean;
@@ -100,6 +142,98 @@ export default function Movimientos() {
     authFetch('/api/movimientos')
       .then(res => res.json())
       .then(data => setHistorial(data));
+  };
+
+  const fetchSolicitudesAnulacion = async () => {
+    if (!isSuperAdmin) return;
+    setIsLoadingSolicitudes(true);
+    setSolicitudesError('');
+    try {
+      const res = await authFetch('/api/movimientos/solicitudes-anulacion');
+      const data = await res.json();
+      if (res.ok) {
+        setSolicitudesAnulacion(Array.isArray(data) ? data : []);
+        return;
+      }
+
+      if (res.status !== 400 || data?.error !== 'ID inválido') {
+        throw new Error(data?.error || 'No se pudieron cargar las solicitudes.');
+      }
+
+      // Older running backends route this static path through /:id. Fall back to
+      // the existing list and detail endpoints so the review tab still works.
+      const [movementsResponse, detailsResponse] = await Promise.all([
+        authFetch('/api/movimientos'),
+        authFetch('/api/movimientos/detalles'),
+      ]);
+      const [movements, allDetails] = await Promise.all([
+        movementsResponse.json(),
+        detailsResponse.json(),
+      ]);
+      if (!movementsResponse.ok) {
+        throw new Error(movements?.error || 'No se pudo cargar el historial de movimientos.');
+      }
+      if (!detailsResponse.ok) {
+        throw new Error(allDetails?.error || 'No se pudieron cargar los detalles de movimientos.');
+      }
+
+      const requests = (Array.isArray(movements) ? movements : [])
+        .filter((movement: any) => movement.estado === 'SOLICITUD_ANULACION')
+        .map((movement: any) => ({
+          ...movement,
+          usuario_nombre: movement.usuario_nombre || null,
+          tercero_documento: movement.tercero_documento || null,
+          detalles: (Array.isArray(allDetails) ? allDetails : [])
+            .filter((detail: any) => Number(detail.id) === Number(movement.id))
+            .map((detail: any, index: number) => ({
+              id: index,
+              cantidad: Number(detail.cantidad) || 0,
+              producto_codigo: detail.producto_codigo || null,
+              producto_nombre: detail.producto_nombre || null,
+              unidad_medida: null,
+            })),
+        }));
+      setSolicitudesAnulacion(requests);
+    } catch (error: any) {
+      setSolicitudesError(error.message || 'No se pudieron cargar las solicitudes.');
+    } finally {
+      setIsLoadingSolicitudes(false);
+    }
+  };
+
+  const selectTab = (tab: MovimientosTab) => {
+    setActiveTab(tab);
+    setSearchParams(currentParams => {
+      const nextParams = new URLSearchParams(currentParams);
+      if (tab === 'SOLICITUDES_ANULACION') nextParams.set('tab', 'solicitudes-anulacion');
+      else nextParams.delete('tab');
+      return nextParams;
+    }, { replace: true });
+  };
+
+  const visibleTabs: MovimientosTab[] = [
+    ...(hasPermiso('movimientos', 'crear') ? ['REGISTRAR' as const] : []),
+    'HISTORIAL',
+    ...(isSuperAdmin ? ['SOLICITUDES_ANULACION' as const] : []),
+  ];
+  const tabIds: Record<MovimientosTab, string> = {
+    REGISTRAR: 'movimientos-registrar-tab',
+    HISTORIAL: 'movimientos-historial-tab',
+    SOLICITUDES_ANULACION: 'movimientos-solicitudes-tab',
+  };
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const currentIndex = visibleTabs.indexOf(activeTab);
+    let nextIndex = currentIndex;
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % visibleTabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + visibleTabs.length) % visibleTabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = visibleTabs.length - 1;
+    else return;
+
+    event.preventDefault();
+    const nextTab = visibleTabs[nextIndex];
+    selectTab(nextTab);
+    document.getElementById(tabIds[nextTab])?.focus();
   };
 
   const handleExportExcel = () => {
@@ -295,6 +429,16 @@ export default function Movimientos() {
       .then(data => setTiposOperacion(data));
     fetchHistorial();
   }, []);
+
+  useEffect(() => {
+    if (isSuperAdmin) fetchSolicitudesAnulacion();
+  }, [isSuperAdmin]);
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'solicitudes-anulacion' && isSuperAdmin) {
+      setActiveTab('SOLICITUDES_ANULACION');
+    }
+  }, [isSuperAdmin, searchParams]);
   const handleSubmit = async (e: React.FormEvent, estado: string) => {
     e.preventDefault();
     try {
@@ -369,7 +513,8 @@ export default function Movimientos() {
       setEditingId(null);
       notify(`Movimiento ${estado.toLowerCase()} con éxito`, 'success');
       fetchHistorial();
-      setActiveTab('HISTORIAL');
+      fetchSolicitudesAnulacion();
+      selectTab('HISTORIAL');
       return true;
     } catch (error: any) {
       console.error(error);
@@ -408,7 +553,7 @@ export default function Movimientos() {
         }))
       });
       setEditingId(mov.id);
-      setActiveTab('REGISTRAR');
+      selectTab('REGISTRAR');
     } catch (error: any) {
       notify(error.message, 'error');
     }
@@ -479,6 +624,7 @@ export default function Movimientos() {
       }
       
       fetchHistorial();
+      fetchSolicitudesAnulacion();
     } catch (error: any) {
       console.error(error);
       notify('Error al cambiar estado: ' + error.message, 'error');
@@ -644,29 +790,60 @@ export default function Movimientos() {
         )}
       </div>
 
-      <div className="flex border-b border-gray-200">
+      <div className="flex flex-wrap border-b border-gray-200" role="tablist" aria-label="Secciones de movimientos" onKeyDown={handleTabKeyDown}>
         {hasPermiso('movimientos', 'crear') && (
           <button
-            className={`py-2 px-4 font-medium text-sm border-b-2 ${activeTab === 'REGISTRAR' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
-            onClick={() => setActiveTab('REGISTRAR')}
+            type="button"
+            id={tabIds.REGISTRAR}
+            role="tab"
+            aria-selected={activeTab === 'REGISTRAR'}
+            aria-controls="movimientos-registrar-panel"
+            tabIndex={activeTab === 'REGISTRAR' ? 0 : -1}
+            className={`py-2 px-4 font-medium text-sm border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${activeTab === 'REGISTRAR' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+            onClick={() => selectTab('REGISTRAR')}
           >
             {editingId ? 'Editar Borrador' : 'Registrar Movimiento'}
           </button>
         )}
         <button
-          className={`py-2 px-4 font-medium text-sm border-b-2 ${activeTab === 'HISTORIAL' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          type="button"
+          id={tabIds.HISTORIAL}
+          role="tab"
+          aria-selected={activeTab === 'HISTORIAL'}
+          aria-controls="movimientos-historial-panel"
+          tabIndex={activeTab === 'HISTORIAL' ? 0 : -1}
+          className={`py-2 px-4 font-medium text-sm border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${activeTab === 'HISTORIAL' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
           onClick={() => {
-            setActiveTab('HISTORIAL');
+            selectTab('HISTORIAL');
             setEditingId(null);
             setFormData(initialForm);
           }}
         >
           Historial de Movimientos
         </button>
+        {isSuperAdmin && (
+          <button
+            type="button"
+            id={tabIds.SOLICITUDES_ANULACION}
+            role="tab"
+            aria-selected={activeTab === 'SOLICITUDES_ANULACION'}
+            aria-controls="movimientos-solicitudes-panel"
+            tabIndex={activeTab === 'SOLICITUDES_ANULACION' ? 0 : -1}
+            className={`inline-flex items-center gap-2 py-2 px-4 font-medium text-sm border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${activeTab === 'SOLICITUDES_ANULACION' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+            onClick={() => selectTab('SOLICITUDES_ANULACION')}
+          >
+            Solicitudes de anulación
+            {solicitudesAnulacion.length > 0 && (
+              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${activeTab === 'SOLICITUDES_ANULACION' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-800'}`}>
+                {solicitudesAnulacion.length}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       {activeTab === 'REGISTRAR' && (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 w-full">
+        <div id="movimientos-registrar-panel" role="tabpanel" aria-labelledby="movimientos-registrar-tab" className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 w-full">
           <form className="space-y-6">
           {/* 1. Datos Generales de la Operación */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 bg-gray-50/50 p-5 rounded-xl border border-gray-100">
@@ -1045,7 +1222,7 @@ export default function Movimientos() {
                 onClick={() => {
                   setEditingId(null);
                   setFormData(initialForm);
-                  setActiveTab('HISTORIAL');
+                  selectTab('HISTORIAL');
                 }}
                 className="px-6 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50"
               >
@@ -1079,8 +1256,155 @@ export default function Movimientos() {
       </div>
       )}
 
+      {activeTab === 'SOLICITUDES_ANULACION' && isSuperAdmin && (
+        <section id="movimientos-solicitudes-panel" role="tabpanel" aria-labelledby="movimientos-solicitudes-tab" className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="border-b border-gray-200 px-5 py-5 sm:px-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-gray-900">Solicitudes pendientes de revisión</h2>
+                <p className="mt-1 text-sm text-gray-600">Revisa el movimiento antes de aprobar o rechazar su anulación.</p>
+              </div>
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-semibold text-amber-900">
+                {solicitudesAnulacion.length} {solicitudesAnulacion.length === 1 ? 'pendiente' : 'pendientes'}
+              </span>
+            </div>
+            <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              La fecha indicada corresponde al movimiento. El sistema no registra por separado la fecha ni el motivo de la solicitud de anulación.
+            </p>
+          </div>
+
+          {solicitudesError && (
+            <div className="m-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 sm:m-6" role="alert">
+              <span>{solicitudesError}</span>
+              <button
+                type="button"
+                onClick={fetchSolicitudesAnulacion}
+                className="inline-flex min-h-9 items-center gap-2 rounded-md border border-red-300 bg-white px-3 font-medium text-red-800 transition hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+              >
+                <RefreshCw className="size-4" aria-hidden="true" />
+                Reintentar
+              </button>
+            </div>
+          )}
+
+          {isLoadingSolicitudes ? (
+            <div className="space-y-4 p-5 sm:p-6" aria-label="Cargando solicitudes">
+              {[0, 1].map(item => (
+                <div key={item} className="animate-pulse border-b border-gray-100 pb-5 last:border-0">
+                  <div className="h-5 w-64 max-w-full rounded bg-gray-200" />
+                  <div className="mt-3 h-4 w-96 max-w-full rounded bg-gray-100" />
+                  <div className="mt-2 h-4 w-3/4 rounded bg-gray-100" />
+                </div>
+              ))}
+            </div>
+          ) : solicitudesError && solicitudesAnulacion.length === 0 ? null : solicitudesAnulacion.length === 0 ? (
+            <div className="px-5 py-12 text-center sm:px-6">
+              <CheckCircle className="mx-auto size-8 text-emerald-600" aria-hidden="true" />
+              <h3 className="mt-3 text-sm font-semibold text-gray-900">No hay solicitudes pendientes</h3>
+              <p className="mt-1 text-sm text-gray-600">Cuando se solicite anular un movimiento, aparecerá aquí para su revisión.</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-200 px-5 sm:px-6">
+              {solicitudesAnulacion.map(solicitud => {
+                const documento = [
+                  solicitud.tipo_comprobante,
+                  [solicitud.serie_comprobante, solicitud.numero_comprobante].filter(Boolean).join('-'),
+                ].filter(Boolean).join(' · ') || `Movimiento #${solicitud.id}`;
+
+                return (
+                  <article key={solicitud.id} className="grid gap-5 py-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold text-gray-900">Movimiento #{solicitud.id} · {solicitud.tipo_operacion}</h3>
+                        <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">Pendiente</span>
+                      </div>
+                      <p className="mt-1 text-sm text-gray-600">Comprobante: {documento}</p>
+
+                      <dl className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
+                        <div>
+                          <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">Fecha del movimiento</dt>
+                          <dd className="mt-1 text-gray-900">{formatMovementDate(solicitud.fecha)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">Solicitante</dt>
+                          <dd className="mt-1 text-gray-900">{solicitud.usuario_nombre || 'No disponible'}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">Tercero</dt>
+                          <dd className="mt-1 text-gray-900">
+                            {solicitud.tercero_nombre || 'No registrado'}
+                            {solicitud.tercero_documento && <span className="text-gray-500"> · {solicitud.tercero_documento}</span>}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">Área / proyecto</dt>
+                          <dd className="mt-1 text-gray-900">{[solicitud.area_nombre, solicitud.proyecto_nombre].filter(Boolean).join(' / ') || '—'}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">Centro de costo</dt>
+                          <dd className="mt-1 text-gray-900">{solicitud.centro_costo_nombre || '—'}</dd>
+                        </div>
+                      </dl>
+
+                      {solicitud.observaciones && (
+                        <p className="mt-4 text-sm text-gray-700">
+                          <span className="font-medium text-gray-900">Observaciones del movimiento: </span>
+                          {solicitud.observaciones}
+                        </p>
+                      )}
+
+                      <div className="mt-4">
+                        <h4 className="text-xs font-medium uppercase tracking-wide text-gray-500">Productos del movimiento</h4>
+                        {solicitud.detalles.length > 0 ? (
+                          <ul className="mt-2 space-y-1.5 text-sm text-gray-800">
+                            {solicitud.detalles.map(detalle => (
+                              <li key={detalle.id} className="flex flex-wrap gap-x-2">
+                                <span className="font-medium">{detalle.producto_nombre || 'Producto sin nombre'}</span>
+                                {detalle.producto_codigo && <span className="text-gray-500">({detalle.producto_codigo})</span>}
+                                <span className="text-gray-600">— {new Intl.NumberFormat('es-PE').format(detalle.cantidad)} {detalle.unidad_medida || ''}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="mt-2 text-sm text-gray-600">Este movimiento no tiene productos asociados.</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 lg:w-52 lg:flex-col">
+                      {hasPermiso('movimientos', 'editar') ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => cambiarEstado(solicitud.id, 'ANULADO')}
+                            className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-3 text-sm font-medium text-white transition hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 lg:flex-none"
+                          >
+                            <CheckCircle className="size-4" aria-hidden="true" />
+                            Aprobar anulación
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => cambiarEstado(solicitud.id, 'CONFIRMADO')}
+                            className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 lg:flex-none"
+                          >
+                            <XCircle className="size-4" aria-hidden="true" />
+                            Rechazar solicitud
+                          </button>
+                        </>
+                      ) : (
+                        <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">Tienes acceso de consulta; no cuentas con permiso para resolver solicitudes.</p>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
       {activeTab === 'HISTORIAL' && (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+        <div id="movimientos-historial-panel" role="tabpanel" aria-labelledby="movimientos-historial-tab" className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm text-gray-500">
               <thead className="text-xs text-gray-700 uppercase bg-gray-50">

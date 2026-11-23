@@ -606,10 +606,15 @@ async function startServer() {
 
   app.get('/api/movimientos', checkPermiso('movimientos', 'ver'), async (req, res) => {
     try {
+      const requestedLimit = Number(req.query.limit);
+      const take = Number.isSafeInteger(requestedLimit) && requestedLimit > 0
+        ? Math.min(requestedLimit, 100)
+        : undefined;
       const records = await prisma.movimientoCabecera.findMany({
         where: { empresaId: req.empresaId! },
         include: { tercero: true, area: true, proyecto: true, centroCosto: true },
-        orderBy: { fecha: 'desc' },
+        ...(take ? { take } : {}),
+        orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
       });
       return res.json(records.map((record) => toApiShape({
         ...record,
@@ -722,12 +727,59 @@ async function startServer() {
       return res.json({ total });
     } catch (error) { return res.status(500).json({ error: String(error) }); }
   });
+  app.get('/api/movimientos/solicitudes-anulacion', checkPermiso('movimientos', 'ver'), async (req, res) => {
+    try {
+      const records = await prisma.movimientoCabecera.findMany({
+        where: { empresaId: req.empresaId!, estado: 'SOLICITUD_ANULACION' },
+        include: {
+          tercero: { select: { razonSocial: true, documentoIdentidad: true } },
+          usuario: { select: { nombre: true } },
+          area: { select: { nombre: true } },
+          proyecto: { select: { nombre: true } },
+          centroCosto: { select: { nombre: true } },
+          detalles: {
+            include: { producto: { select: { codigo: true, nombre: true, unidadMedida: true } } },
+            orderBy: { id: 'asc' },
+          },
+        },
+        orderBy: [{ fecha: 'desc' }, { id: 'desc' }],
+      });
+      return res.json(toApiShape(records.map(record => ({
+        id: record.id,
+        fecha: record.fecha,
+        tipoOperacion: record.tipoOperacion,
+        tipoComprobante: record.tipoComprobante,
+        serieComprobante: record.serieComprobante,
+        numeroComprobante: record.numeroComprobante,
+        observaciones: record.observaciones,
+        terceroNombre: record.tercero?.razonSocial ?? null,
+        terceroDocumento: record.tercero?.documentoIdentidad ?? null,
+        usuarioNombre: record.usuario?.nombre ?? null,
+        areaNombre: record.area?.nombre ?? null,
+        proyectoNombre: record.proyecto?.nombre ?? null,
+        centroCostoNombre: record.centroCosto?.nombre ?? null,
+        detalles: record.detalles.map(detail => ({
+          id: detail.id,
+          cantidad: detail.cantidad,
+          productoCodigo: detail.producto?.codigo ?? null,
+          productoNombre: detail.producto?.nombre ?? null,
+          unidadMedida: detail.producto?.unidadMedida ?? null,
+        })),
+      }))));
+    } catch (error) { return res.status(500).json({ error: String(error) }); }
+  });
   app.get('/api/movimientos/:id', checkPermiso('movimientos', 'ver'), async (req, res) => {
     const id = parseId(req.params.id);
     if (!id) return res.status(400).json({ error: 'ID inválido' });
     try {
       const header = await prisma.movimientoCabecera.findUnique({
-        where: { empresaId_id: { empresaId: req.empresaId!, id } }, include: { detalles: { orderBy: { id: 'asc' } } },
+        where: { empresaId_id: { empresaId: req.empresaId!, id } },
+        include: {
+          detalles: {
+            include: { producto: { select: { codigo: true, nombre: true, unidadMedida: true } } },
+            orderBy: { id: 'asc' },
+          },
+        },
       });
       if (!header) return res.status(404).json({ error: 'Not found' });
       return res.json(toApiShape({ ...header, documentoPdf: comprobanteUrl(header.documentoPdf, req.empresaId!) }));

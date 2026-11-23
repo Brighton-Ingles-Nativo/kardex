@@ -206,7 +206,7 @@ export default function Dashboard() {
 
       {isSuperAdmin && stats.solicitudesAnulacion > 0 && (
         <Link
-          to="/movimientos"
+          to="/movimientos?tab=solicitudes-anulacion"
           className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 transition hover:bg-amber-100 sm:flex-row sm:items-center sm:justify-between"
         >
           <span className="inline-flex items-center gap-2 text-sm font-medium">
@@ -214,7 +214,7 @@ export default function Dashboard() {
             {stats.solicitudesAnulacion} {stats.solicitudesAnulacion === 1 ? 'solicitud de anulación requiere' : 'solicitudes de anulación requieren'} revisión.
           </span>
           <span className="inline-flex items-center gap-1 text-sm font-semibold">
-            Revisar movimientos <ArrowRight className="size-4" aria-hidden="true" />
+            Revisar solicitudes <ArrowRight className="size-4" aria-hidden="true" />
           </span>
         </Link>
       )}
