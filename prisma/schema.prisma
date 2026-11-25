@@ -118,6 +118,8 @@ model MovimientoDetalle {
   empresaId           Int                 @map("empresa_id")
   cabeceraId          Int?                @map("cabecera_id")
   productoId          Int?                @map("producto_id")
+  centroCostoId       Int?                @map("centro_costo_id")
+  proyectoId          Int?                @map("proyecto_id")
   cantidad            Float               @db.Real
   precioUnitario      Float?              @default(0) @map("precio_unitario") @db.Real
   porcentajeDescuento Float?              @default(0) @map("porcentaje_descuento") @db.Real

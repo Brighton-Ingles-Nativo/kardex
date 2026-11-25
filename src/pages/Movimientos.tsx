@@ -76,6 +76,8 @@ export default function Movimientos() {
 
   const initialDetalle = {
     producto_id: '',
+    centro_costo_id: '',
+    proyecto_id: '',
     cantidad: '',
     precio_unitario: '',
     porcentaje_descuento: '0',
@@ -472,9 +474,9 @@ export default function Movimientos() {
         numero_comprobante: formData.numero_comprobante,
         observaciones: formData.observaciones,
         tercero_id: formData.tercero_id ? Number(formData.tercero_id) : null,
-        area_id: formData.area_id ? Number(formData.area_id) : null,
-        proyecto_id: formData.proyecto_id ? Number(formData.proyecto_id) : null,
-        centro_costo_id: formData.centro_costo_id ? Number(formData.centro_costo_id) : null,
+        area_id: null,
+        proyecto_id: null,
+        centro_costo_id: null,
         documento_pdf,
         moneda: formData.moneda,
         tipo_cambio: Number(formData.tipo_cambio) || 1,
@@ -485,6 +487,8 @@ export default function Movimientos() {
           const finalPrice = det.incluye_igv ? (rawPrice / (1 + impP / 100)) : rawPrice;
           return {
             producto_id: Number(det.producto_id),
+            centro_costo_id: det.centro_costo_id ? Number(det.centro_costo_id) : null,
+            proyecto_id: det.proyecto_id ? Number(det.proyecto_id) : null,
             cantidad: Number(det.cantidad),
             precio_unitario: Number(finalPrice.toFixed(4)),
             porcentaje_descuento: Number(det.porcentaje_descuento) || 0,
@@ -545,6 +549,8 @@ export default function Movimientos() {
         tipo_cambio: (mov.tipo_cambio || 1).toString(),
         detalles: mov.detalles.map((d: any) => ({
           producto_id: d.producto_id.toString(),
+          centro_costo_id: (d.centro_costo_id ?? mov.centro_costo_id)?.toString() || '',
+          proyecto_id: (d.proyecto_id ?? mov.proyecto_id)?.toString() || '',
           cantidad: d.cantidad.toString(),
           precio_unitario: d.precio_unitario.toString(),
           porcentaje_descuento: d.porcentaje_descuento.toString(),
@@ -581,6 +587,8 @@ export default function Movimientos() {
         tipo_cambio: (mov.tipo_cambio || 1).toString(),
         detalles: mov.detalles.map((d: any) => ({
           producto_id: d.producto_id.toString(),
+          centro_costo_id: (d.centro_costo_id ?? mov.centro_costo_id)?.toString() || '',
+          proyecto_id: (d.proyecto_id ?? mov.proyecto_id)?.toString() || '',
           cantidad: d.cantidad.toString(),
           precio_unitario: d.precio_unitario.toString(),
           porcentaje_descuento: d.porcentaje_descuento.toString(),
@@ -886,7 +894,7 @@ export default function Movimientos() {
           </div>
 
           {/* 2. Referencia de Documento y Entidad */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <div className="grid grid-cols-1 gap-8">
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1.5">Comprobante / Documento</label>
@@ -965,69 +973,16 @@ export default function Movimientos() {
               )}
             </div>
 
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Centro de Costo</label>
-                <SearchableSelect
-                  value={formData.centro_costo_id}
-                  onChange={val => setFormData({ ...formData, centro_costo_id: val })}
-                  options={centrosCosto.map(cc => ({
-                    value: cc.id,
-                    label: `${cc.codigo} — ${cc.nombre}`
-                  }))}
-                  placeholder="Seleccione centro de costo..."
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">Área</label>
-                  <div className="flex space-x-1">
-                    <SearchableSelect
-                      className="flex-1"
-                      value={formData.area_id}
-                      onChange={val => setFormData({ ...formData, area_id: val })}
-                      options={areas.map(a => ({ value: a.id, label: a.nombre }))}
-                    />
-                    {hasPermiso('movimientos', 'crear') && (
-                      <button 
-                        type="button"
-                        onClick={() => setManageModal({
-                          isOpen: true,
-                          type: 'AREA',
-                          title: 'Gestionar Áreas',
-                          items: areas
-                        })}
-                        className="px-2 py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors"
-                      >+</button>
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">Proyecto</label>
-                  <div className="flex space-x-1">
-                    <SearchableSelect
-                      className="flex-1"
-                      value={formData.proyecto_id}
-                      onChange={val => setFormData({ ...formData, proyecto_id: val })}
-                      options={proyectos.map(p => ({ value: p.id, label: p.nombre }))}
-                    />
-                    {hasPermiso('movimientos', 'crear') && (
-                      <button 
-                        type="button"
-                        onClick={() => setManageModal({
-                          isOpen: true,
-                          type: 'PROYECTO',
-                          title: 'Gestionar Proyectos',
-                          items: proyectos
-                        })}
-                        className="px-2 py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors"
-                      >+</button>
-                    )}
-                  </div>
-                </div>
-              </div>
+            {/*
+            <div>
+              <label className="block text-sm font-semibold text-gray-700 mb-1.5">Área</label>
+              <SearchableSelect
+                value={formData.area_id}
+                onChange={val => setFormData({ ...formData, area_id: val })}
+                options={areas.map(a => ({ value: a.id, label: a.nombre }))}
+              />
             </div>
+            */}
           </div>
 
           <div className="border-t border-gray-200 pt-6">
@@ -1131,6 +1086,29 @@ export default function Movimientos() {
                           <Trash2 className="w-4 h-4" />
                         </button>
                       )}
+                    </div>
+                    <div className="md:col-span-12 grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] uppercase font-bold text-gray-500 mb-1">Centro de Costo</label>
+                        <SearchableSelect
+                          value={detalle.centro_costo_id}
+                          onChange={val => actualizarDetalle(index, 'centro_costo_id', val)}
+                          options={centrosCosto.map(cc => ({
+                            value: cc.id,
+                            label: `${cc.codigo} — ${cc.nombre}`
+                          }))}
+                          placeholder="Seleccione centro de costo..."
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase font-bold text-gray-500 mb-1">Proyecto</label>
+                        <SearchableSelect
+                          value={detalle.proyecto_id}
+                          onChange={val => actualizarDetalle(index, 'proyecto_id', val)}
+                          options={proyectos.map(p => ({ value: p.id, label: p.nombre }))}
+                          placeholder="Seleccione proyecto..."
+                        />
+                      </div>
                     </div>
                   </div>
                 );
@@ -1409,7 +1387,7 @@ export default function Movimientos() {
             <table className="w-full text-left text-sm text-gray-500">
               <thead className="text-xs text-gray-700 uppercase bg-gray-50">
                 <tr>
-                  <th className="px-4 py-3 w-16">ID</th>
+                  {/* <th className="px-4 py-3 w-16">ID</th> */}
                   <th className="px-4 py-3 w-40">Fecha</th>
                   <th className="px-4 py-3">Operación</th>
                   <th className="px-4 py-3">Estado</th>
@@ -1424,7 +1402,7 @@ export default function Movimientos() {
               <tbody>
                 {historial.map((mov) => (
                   <tr key={mov.id} className="bg-white border-b hover:bg-gray-50">
-                    <td className="px-4 py-4 font-medium text-gray-900">#{mov.id}</td>
+                    {/* <td className="px-4 py-4 font-medium text-gray-900">#{mov.id}</td> */}
                     <td className="px-4 py-4">{new Date(mov.fecha).toLocaleString()}</td>
                     <td className="px-4 py-4 font-medium">{mov.tipo_operacion}</td>
                     <td className="px-4 py-4">
