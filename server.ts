@@ -3,7 +3,6 @@ import path from 'path';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { initAuthTables } from './src/server/initAuth.js';
-import { initDB } from './src/server/initDB.js';
 import authRoutes from './src/server/routes/auth.routes.js';
 import empresasRoutes from './src/server/routes/empresas.routes.js';
 import usuariosRoutes from './src/server/routes/usuarios.routes.js';
@@ -38,7 +37,6 @@ async function startServer() {
   ]);
 
   await initAuthTables();
-  await initDB();
   app.use(cors({
     origin: (origin, callback) => {
       if (!origin || allowedOrigins.has(origin)) return callback(null, true);

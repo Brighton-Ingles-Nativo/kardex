@@ -6,26 +6,45 @@ import { isUniqueConstraintError, parseId, toApiShape } from '../orm-utils.js';
 const router = Router();
 
 router.get('/unidades', checkPermiso('productos', 'ver'), async (req, res) => {
+  const incluirInactivos = req.query.incluir_inactivos === 'true';
   try {
-    return res.json(toApiShape(await prisma.unidadMedida.findMany({ where: { empresaId: req.empresaId! }, orderBy: { nombre: 'asc' } })));
+    return res.json(toApiShape(await prisma.unidadMedida.findMany({ where: { empresaId: req.empresaId!, ...(incluirInactivos ? {} : { activo: true }) }, orderBy: { nombre: 'asc' } })));
   } catch (error) { return res.status(500).json({ error: String(error) }); }
 });
 router.post('/unidades', checkPermiso('productos', 'editar'), async (req, res) => {
   try {
-    const unit = await prisma.unidadMedida.create({ data: { empresaId: req.empresaId!, nombre: String(req.body.nombre).toUpperCase().trim() } });
+    const nombre = String(req.body.nombre).toUpperCase().trim();
+    const unit = await prisma.unidadMedida.upsert({
+      where: { empresaId_nombre: { empresaId: req.empresaId!, nombre } },
+      create: { empresaId: req.empresaId!, nombre, activo: true },
+      update: { activo: true },
+    });
     return res.json(toApiShape(unit));
   } catch { return res.status(500).json({ error: 'Error al agregar unidad o la unidad ya existe' }); }
 });
 router.delete('/unidades/:id', checkPermiso('productos', 'eliminar'), async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'ID inválido' });
-  try { await prisma.unidadMedida.deleteMany({ where: { id, empresaId: req.empresaId! } }); return res.json({ success: true }); }
-  catch { return res.status(500).json({ error: 'No se puede eliminar la unidad. Puede estar en uso.' }); }
+  try {
+    const result = await prisma.unidadMedida.updateMany({ where: { id, empresaId: req.empresaId! }, data: { activo: false } });
+    if (!result.count) return res.status(404).json({ error: 'Unidad no encontrada.' });
+    return res.json({ success: true });
+  } catch { return res.status(500).json({ error: 'No se pudo desactivar la unidad.' }); }
+});
+router.patch('/unidades/:id/estado', checkPermiso('productos', 'editar'), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id || typeof req.body?.activo !== 'boolean') return res.status(400).json({ error: 'ID o estado inválido.' });
+  try {
+    const result = await prisma.unidadMedida.updateMany({ where: { id, empresaId: req.empresaId! }, data: { activo: req.body.activo } });
+    if (!result.count) return res.status(404).json({ error: 'Unidad no encontrada.' });
+    return res.json({ success: true });
+  } catch { return res.status(500).json({ error: 'No se pudo actualizar la unidad.' }); }
 });
 
 router.get('/tipos-existencia', checkPermiso('productos', 'ver'), async (req, res) => {
+  const incluirInactivos = req.query.incluir_inactivos === 'true';
   try {
-    return res.json(toApiShape(await prisma.tipoExistencia.findMany({ where: { empresaId: req.empresaId! }, orderBy: { codigoSunat: 'asc' } })));
+    return res.json(toApiShape(await prisma.tipoExistencia.findMany({ where: { empresaId: req.empresaId!, ...(incluirInactivos ? {} : { activo: true }) }, orderBy: { codigoSunat: 'asc' } })));
   } catch (error) { return res.status(500).json({ error: String(error) }); }
 });
 router.post('/tipos-existencia', checkPermiso('productos', 'editar'), async (req, res) => {
@@ -34,8 +53,10 @@ router.post('/tipos-existencia', checkPermiso('productos', 'editar'), async (req
     const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim() : '';
     if (!codigoSunat) return res.status(400).json({ error: 'El código SUNAT es obligatorio.' });
     if (!nombre) return res.status(400).json({ error: 'El nombre del tipo es obligatorio.' });
-    const row = await prisma.tipoExistencia.create({
-      data: { empresaId: req.empresaId!, codigoSunat: codigoSunat.padStart(2, '0'), nombre: nombre.toUpperCase() },
+    const row = await prisma.tipoExistencia.upsert({
+      where: { empresaId_codigoSunat: { empresaId: req.empresaId!, codigoSunat: codigoSunat.padStart(2, '0') } },
+      create: { empresaId: req.empresaId!, codigoSunat: codigoSunat.padStart(2, '0'), nombre: nombre.toUpperCase(), activo: true },
+      update: { nombre: nombre.toUpperCase(), activo: true },
     });
     return res.json(toApiShape(row));
   } catch (error) {
@@ -47,8 +68,20 @@ router.post('/tipos-existencia', checkPermiso('productos', 'editar'), async (req
 router.delete('/tipos-existencia/:id', checkPermiso('productos', 'eliminar'), async (req, res) => {
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'ID inválido' });
-  try { await prisma.tipoExistencia.deleteMany({ where: { id, empresaId: req.empresaId! } }); return res.json({ success: true }); }
-  catch { return res.status(500).json({ error: 'No se puede eliminar el tipo. Puede estar en uso.' }); }
+  try {
+    const result = await prisma.tipoExistencia.updateMany({ where: { id, empresaId: req.empresaId! }, data: { activo: false } });
+    if (!result.count) return res.status(404).json({ error: 'Tipo de existencia no encontrado.' });
+    return res.json({ success: true });
+  } catch { return res.status(500).json({ error: 'No se pudo desactivar el tipo de existencia.' }); }
+});
+router.patch('/tipos-existencia/:id/estado', checkPermiso('productos', 'editar'), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id || typeof req.body?.activo !== 'boolean') return res.status(400).json({ error: 'ID o estado inválido.' });
+  try {
+    const result = await prisma.tipoExistencia.updateMany({ where: { id, empresaId: req.empresaId! }, data: { activo: req.body.activo } });
+    if (!result.count) return res.status(404).json({ error: 'Tipo de existencia no encontrado.' });
+    return res.json({ success: true });
+  } catch { return res.status(500).json({ error: 'No se pudo actualizar el tipo de existencia.' }); }
 });
 
 router.get('/productos', checkPermiso('productos', 'ver'), async (req, res) => {

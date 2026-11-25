@@ -1517,6 +1517,7 @@ export default function Movimientos() {
           items={manageModal.items}
           onAdd={handleAddOption}
           onDelete={handleDeleteOption}
+          deleteDescription="El comprobante se desactivará y dejará de aparecer en nuevos movimientos. Se conservará para consultar los registros existentes."
         />
       )}
 

@@ -241,6 +241,7 @@ model TipoComprobante {
   empresaId   Int     @map("empresa_id")
   codigoSunat String? @map("codigo_sunat") @db.Text
   nombre      String  @db.Text
+  activo      Boolean @default(true)
   empresa     Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tipos_comprobante_empresa_id_fkey")
 
   @@unique([empresaId, codigoSunat], map: "tipos_comprobante_empresa_id_codigo_sunat_key")
@@ -254,6 +255,7 @@ model TipoExistencia {
   empresaId   Int    @map("empresa_id")
   codigoSunat String @map("codigo_sunat") @db.Text
   nombre      String @db.Text
+  activo      Boolean @default(true)
   empresa     Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tipos_existencia_empresa_id_fkey")
 
   @@unique([empresaId, codigoSunat], map: "tipos_existencia_empresa_id_codigo_sunat_key")
@@ -267,6 +269,7 @@ model TipoOperacion {
   codigoSunat    String @map("codigo_sunat") @db.Text
   nombre         String @db.Text
   tipoMovimiento String @map("tipo_movimiento") @db.Text
+  activo         Boolean @default(true)
   empresa        Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tipos_operacion_empresa_id_fkey")
 
   @@unique([empresaId, codigoSunat], map: "tipos_operacion_empresa_id_codigo_sunat_key")
@@ -289,6 +292,7 @@ model UnidadMedida {
   id     Int    @id(map: "unidades_medida_pkey") @default(autoincrement())
   empresaId Int @map("empresa_id")
   nombre String @db.Text
+  activo Boolean @default(true)
   empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "unidades_medida_empresa_id_fkey")
 
   @@unique([empresaId, nombre], map: "unidades_medida_empresa_id_nombre_key")

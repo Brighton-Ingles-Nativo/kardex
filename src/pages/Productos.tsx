@@ -484,6 +484,7 @@ export default function Productos() {
         items={unidades}
         onAdd={handleAddUnidad}
         onDelete={handleDeleteUnidad}
+        deleteDescription="La unidad se desactivará y dejará de aparecer en nuevos formularios. Se conservará para los registros existentes."
         placeholder="Ej. MILLAR, PAQUETE..."
       />
 
@@ -494,6 +495,7 @@ export default function Productos() {
         items={tiposExistencia}
         onAdd={handleAddTipo}
         onDelete={handleDeleteTipo}
+        deleteDescription="El tipo se desactivará y dejará de aparecer en nuevos formularios. Se conservará para los registros existentes."
         codeLabel="Código SUNAT"
         placeholder="Ej. SUMINISTROS, REPUESTOS..."
       />
