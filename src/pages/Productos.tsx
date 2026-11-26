@@ -368,7 +368,7 @@ export default function Productos() {
       </div>
 
       <Dialog open={showModal} onOpenChange={(open) => { if (!open) resetForm(); }}>
-          <DialogContent className="max-w-md">
+          <DialogContent className="max-w-xl">
             <DialogHeader>
               <DialogTitle>{editingId ? 'Editar Producto' : 'Nuevo Producto'}</DialogTitle>
               <DialogDescription className="sr-only">Formulario para crear o editar un producto.</DialogDescription>
@@ -390,9 +390,9 @@ export default function Productos() {
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="flex items-end space-x-2">
-                  <div className="flex-1">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="flex min-w-0 items-end gap-2">
+                  <div className="min-w-0 flex-1">
                     <label htmlFor="producto-unidad-select" className="block text-sm font-medium text-gray-700 mb-1">Unidad Medida</label>
                     <Select
                       value={formData.unidad_medida}
@@ -410,14 +410,14 @@ export default function Productos() {
                   <button 
                     type="button"
                     onClick={() => setShowUnidadesModal(true)}
-                    className="inline-flex size-10 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     title="Gestionar Unidades"
                   >
                     <Settings className="w-5 h-5" />
                   </button>
                 </div>
-                <div className="flex items-end space-x-2">
-                  <div className="flex-1">
+                <div className="flex min-w-0 items-end gap-2">
+                  <div className="min-w-0 flex-1">
                     <label htmlFor="producto-existencia-select" className="block text-sm font-medium text-gray-700 mb-1">Tipo Existencia</label>
                     <Select
                       value={formData.codigo_existencia_sunat}
@@ -444,7 +444,7 @@ export default function Productos() {
                   <button 
                     type="button"
                     onClick={() => setShowTiposModal(true)}
-                    className="inline-flex size-10 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     title="Gestionar Tipos de Existencia"
                   >
                     <Settings className="w-5 h-5" />
