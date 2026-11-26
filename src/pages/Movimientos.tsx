@@ -894,84 +894,89 @@ export default function Movimientos() {
           </div>
 
           {/* 2. Referencia de Documento y Entidad */}
-          <div className="grid grid-cols-1 gap-8">
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Comprobante / Documento</label>
-                <div className="flex space-x-2">
-                  <SearchableSelect
-                    className="flex-1"
-                    value={formData.tipo_comprobante}
-                    onChange={val => setFormData({ ...formData, tipo_comprobante: val })}
-                    options={tiposComprobante.map(tc => ({
-                      value: tc.codigo_sunat || tc.nombre,
-                      label: tc.codigo_sunat ? `${tc.codigo_sunat} - ${tc.nombre}` : tc.nombre
-                    }))}
-                  />
-                  {hasPermiso('movimientos', 'crear') && (
-                    <button 
-                      type="button"
-                      onClick={() => setManageModal({
-                        isOpen: true,
-                        type: 'COMPROBANTE',
-                        title: 'Gestionar Tipos de Comprobante',
-                        items: tiposComprobante
-                      })}
-                      className="px-3 py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors"
-                    >+</button>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-2 mt-2">
-                  <input 
-                    type="text" placeholder="Serie (F001)"
-                    value={formData.serie_comprobante} 
-                    onChange={e => setFormData({...formData, serie_comprobante: e.target.value})}
-                    onBlur={e => {
-                      if (e.target.value) {
-                        setFormData({...formData, serie_comprobante: e.target.value.padStart(4, '0')});
-                      }
-                    }}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase text-sm"
-                    maxLength={4}
-                  />
-                  <input 
-                    type="text" placeholder="Número Correlativo"
-                    value={formData.numero_comprobante} 
-                    onChange={e => setFormData({...formData, numero_comprobante: e.target.value})}
-                    onBlur={e => {
-                      if (e.target.value) {
-                        setFormData({...formData, numero_comprobante: e.target.value.padStart(10, '0')});
-                      }
-                    }}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
-                    maxLength={10}
-                  />
-                </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-end">
+            <div className={formData.tipo_operacion === 'AJUSTE' ? 'lg:col-span-6' : 'lg:col-span-4'}>
+              <label className="mb-1.5 block text-sm font-semibold text-gray-700">Tipo de comprobante</label>
+              <div className="flex min-w-0 gap-2">
+                <SearchableSelect
+                  className="min-w-0 flex-1"
+                  value={formData.tipo_comprobante}
+                  onChange={val => setFormData({ ...formData, tipo_comprobante: val })}
+                  options={tiposComprobante.map(tc => ({
+                    value: tc.codigo_sunat || tc.nombre,
+                    label: tc.codigo_sunat ? `${tc.codigo_sunat} - ${tc.nombre}` : tc.nombre
+                  }))}
+                />
+                {hasPermiso('movimientos', 'crear') && (
+                  <button
+                    type="button"
+                    onClick={() => setManageModal({
+                      isOpen: true,
+                      type: 'COMPROBANTE',
+                      title: 'Gestionar Tipos de Comprobante',
+                      items: tiposComprobante
+                    })}
+                    className="shrink-0 rounded-lg bg-gray-100 px-3 py-2 text-gray-600 transition-colors hover:bg-gray-200"
+                  >+</button>
+                )}
               </div>
-
-              {formData.tipo_operacion !== 'AJUSTE' && (
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                    {['07', '08'].includes(formData.codigo_operacion_sunat) ? 'Responsable / Trabajador' : (formData.tipo_operacion === 'ENTRADA' ? 'Proveedor' : 'Cliente')}
-                  </label>
-                  <SearchableSelect
-                    value={formData.tercero_id}
-                    onChange={val => setFormData({ ...formData, tercero_id: val })}
-                    options={terceros
-                      .filter(t => {
-                        if (['07', '08'].includes(formData.codigo_operacion_sunat)) return t.tipo_tercero === 'TRABAJADOR';
-                        return formData.tipo_operacion === 'ENTRADA' ? t.tipo_tercero === 'PROVEEDOR' : t.tipo_tercero === 'CLIENTE';
-                      })
-                      .map(t => ({
-                        value: t.id,
-                        label: t.razon_social,
-                        sublabel: t.documento_identidad
-                      }))}
-                    placeholder="Seleccione..."
-                  />
-                </div>
-              )}
             </div>
+
+            <div className="lg:col-span-2">
+              <label className="mb-1.5 block text-sm font-semibold text-gray-700">Serie</label>
+              <input
+                type="text" placeholder="F001"
+                value={formData.serie_comprobante}
+                onChange={e => setFormData({...formData, serie_comprobante: e.target.value})}
+                onBlur={e => {
+                  if (e.target.value) {
+                    setFormData({...formData, serie_comprobante: e.target.value.padStart(4, '0')});
+                  }
+                }}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-blue-500"
+                maxLength={4}
+              />
+            </div>
+
+            <div className={formData.tipo_operacion === 'AJUSTE' ? 'lg:col-span-4' : 'lg:col-span-3'}>
+              <label className="mb-1.5 block text-sm font-semibold text-gray-700">Correlativo</label>
+              <input
+                type="text" placeholder="Número correlativo"
+                value={formData.numero_comprobante}
+                onChange={e => setFormData({...formData, numero_comprobante: e.target.value})}
+                onBlur={e => {
+                  if (e.target.value) {
+                    setFormData({...formData, numero_comprobante: e.target.value.padStart(10, '0')});
+                  }
+                }}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                maxLength={10}
+              />
+            </div>
+
+            {formData.tipo_operacion !== 'AJUSTE' && (
+              <div className="lg:col-span-3">
+                <label className="mb-1.5 block text-sm font-semibold text-gray-700">
+                  {['07', '08'].includes(formData.codigo_operacion_sunat) ? 'Responsable / Trabajador' : (formData.tipo_operacion === 'ENTRADA' ? 'Proveedor' : 'Cliente')}
+                </label>
+                <SearchableSelect
+                  className="w-full"
+                  value={formData.tercero_id}
+                  onChange={val => setFormData({ ...formData, tercero_id: val })}
+                  options={terceros
+                    .filter(t => {
+                      if (['07', '08'].includes(formData.codigo_operacion_sunat)) return t.tipo_tercero === 'TRABAJADOR';
+                      return formData.tipo_operacion === 'ENTRADA' ? t.tipo_tercero === 'PROVEEDOR' : t.tipo_tercero === 'CLIENTE';
+                    })
+                    .map(t => ({
+                      value: t.id,
+                      label: t.razon_social,
+                      sublabel: t.documento_identidad
+                    }))}
+                  placeholder="Seleccione..."
+                />
+              </div>
+            )}
 
             {/*
             <div>

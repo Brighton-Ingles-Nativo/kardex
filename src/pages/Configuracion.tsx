@@ -4,6 +4,7 @@ import { ArrowRightLeft, Boxes, Package, Settings, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuth, authFetch } from '@/contexts/AuthContext';
 import ManageOptionsModal from '@/components/ManageOptionsModal';
+import ManageProductCodesModal, { type ProductCodeBase, type ProductCodeBaseInput } from '@/components/ManageProductCodesModal';
 import {
   canAccessConfiguration,
   canManageConfigurationSection,
@@ -13,6 +14,7 @@ type ConfigurationKey =
   | 'unidades'
   | 'tiposExistencia'
   | 'tiposOperacion'
+  | 'codigosProducto'
   | 'tiposTercero'
   | 'tiposComprobante'
   | 'areas'
@@ -62,6 +64,13 @@ const sections: ConfigurationSection[] = [
         placeholder: 'Nombre del tipo...',
         description: 'Clasificación SUNAT usada por los productos.',
         codeLabel: 'Código SUNAT',
+      },
+      {
+        key: 'codigosProducto',
+        title: 'Códigos base de productos',
+        endpoint: '/api/codigos-producto',
+        placeholder: 'Prefijos para clasificar productos.',
+        description: 'Prefijos base utilizados para organizar los códigos de productos.',
       },
     ],
   },
@@ -126,6 +135,7 @@ const emptyItems: Record<ConfigurationKey, any[]> = {
   unidades: [],
   tiposExistencia: [],
   tiposOperacion: [],
+  codigosProducto: [],
   tiposTercero: [],
   tiposComprobante: [],
   areas: [],
@@ -229,6 +239,33 @@ export default function Configuracion() {
     await refreshOption(activeOption);
   };
 
+  const handleSaveProductCode = async (data: ProductCodeBaseInput, id?: number) => {
+    const endpoint = `/api/codigos-producto${id ? `/${id}` : ''}`;
+    const response = await authFetch(endpoint, {
+      method: id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error(await responseError(response));
+    if (activeOption) await refreshOption(activeOption);
+  };
+
+  const handleDeleteProductCode = async (id: number) => {
+    const response = await authFetch(`/api/codigos-producto/${id}`, { method: 'DELETE' });
+    if (!response.ok) throw new Error(await responseError(response));
+    if (activeOption) await refreshOption(activeOption);
+  };
+
+  const handleToggleProductCode = async (id: number, activo: boolean) => {
+    const response = await authFetch(`/api/codigos-producto/${id}/estado`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activo }),
+    });
+    if (!response.ok) throw new Error(await responseError(response));
+    if (activeOption) await refreshOption(activeOption);
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-8">
       <header className="space-y-2">
@@ -292,7 +329,7 @@ export default function Configuracion() {
         })}
       </div>
 
-      {activeOption && (
+      {activeOption && activeOption.key !== 'codigosProducto' && (
         <ManageOptionsModal
           isOpen
           onClose={() => setActiveKey(null)}
@@ -304,6 +341,16 @@ export default function Configuracion() {
           placeholder={activeOption.placeholder}
           codeLabel={activeOption.codeLabel}
           typeMovementLabel={activeOption.typeMovementLabel}
+        />
+      )}
+      {activeOption?.key === 'codigosProducto' && (
+        <ManageProductCodesModal
+          isOpen
+          onClose={() => setActiveKey(null)}
+          items={itemsByKey.codigosProducto as ProductCodeBase[]}
+          onSave={handleSaveProductCode}
+          onDelete={handleDeleteProductCode}
+          onToggleActive={handleToggleProductCode}
         />
       )}
     </div>

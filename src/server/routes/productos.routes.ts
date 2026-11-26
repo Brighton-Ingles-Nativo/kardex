@@ -84,6 +84,77 @@ router.patch('/tipos-existencia/:id/estado', checkPermiso('productos', 'editar')
   } catch { return res.status(500).json({ error: 'No se pudo actualizar el tipo de existencia.' }); }
 });
 
+router.get('/codigos-producto', checkPermiso('productos', 'ver'), async (req, res) => {
+  try {
+    return res.json(toApiShape(await prisma.codigoProducto.findMany({
+      where: { empresaId: req.empresaId! },
+      orderBy: [{ codigo: 'asc' }, { id: 'asc' }],
+    })));
+  } catch (error) { return res.status(500).json({ error: String(error) }); }
+});
+router.post('/codigos-producto', checkPermiso('productos', 'editar'), async (req, res) => {
+  const codigo = typeof req.body?.codigo === 'string' ? req.body.codigo.trim().toUpperCase() : '';
+  const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim().toUpperCase() : '';
+  const descripcion = typeof req.body?.descripcion === 'string' ? req.body.descripcion.trim() : '';
+  if (!codigo) return res.status(400).json({ error: 'El código base es obligatorio.' });
+  if (!nombre) return res.status(400).json({ error: 'El nombre es obligatorio.' });
+
+  try {
+    const row = await prisma.codigoProducto.create({
+      data: { empresaId: req.empresaId!, codigo, nombre, descripcion: descripcion || null },
+    });
+    return res.status(201).json(toApiShape(row));
+  } catch (error) {
+    if (isUniqueConstraintError(error)) return res.status(409).json({ error: 'Ya existe un código base con ese código.' });
+    return res.status(500).json({ error: String(error) });
+  }
+});
+router.put('/codigos-producto/:id', checkPermiso('productos', 'editar'), async (req, res) => {
+  const id = parseId(req.params.id);
+  const codigo = typeof req.body?.codigo === 'string' ? req.body.codigo.trim().toUpperCase() : '';
+  const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim().toUpperCase() : '';
+  const descripcion = typeof req.body?.descripcion === 'string' ? req.body.descripcion.trim() : '';
+  if (!id) return res.status(400).json({ error: 'ID inválido.' });
+  if (!codigo) return res.status(400).json({ error: 'El código base es obligatorio.' });
+  if (!nombre) return res.status(400).json({ error: 'El nombre es obligatorio.' });
+
+  try {
+    const result = await prisma.codigoProducto.updateMany({
+      where: { id, empresaId: req.empresaId! },
+      data: { codigo, nombre, descripcion: descripcion || null },
+    });
+    if (!result.count) return res.status(404).json({ error: 'Código base no encontrado.' });
+    return res.json(toApiShape(await prisma.codigoProducto.findUniqueOrThrow({ where: { id } })));
+  } catch (error) {
+    if (isUniqueConstraintError(error)) return res.status(409).json({ error: 'Ya existe un código base con ese código.' });
+    return res.status(500).json({ error: String(error) });
+  }
+});
+router.delete('/codigos-producto/:id', checkPermiso('productos', 'eliminar'), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'ID inválido.' });
+  try {
+    const result = await prisma.codigoProducto.updateMany({
+      where: { id, empresaId: req.empresaId! },
+      data: { activo: false },
+    });
+    if (!result.count) return res.status(404).json({ error: 'Código base no encontrado.' });
+    return res.json({ success: true });
+  } catch (error) { return res.status(500).json({ error: String(error) }); }
+});
+router.patch('/codigos-producto/:id/estado', checkPermiso('productos', 'editar'), async (req, res) => {
+  const id = parseId(req.params.id);
+  if (!id || typeof req.body?.activo !== 'boolean') return res.status(400).json({ error: 'ID o estado inválido.' });
+  try {
+    const result = await prisma.codigoProducto.updateMany({
+      where: { id, empresaId: req.empresaId! },
+      data: { activo: req.body.activo },
+    });
+    if (!result.count) return res.status(404).json({ error: 'Código base no encontrado.' });
+    return res.json({ success: true });
+  } catch (error) { return res.status(500).json({ error: String(error) }); }
+});
+
 router.get('/productos', checkPermiso('productos', 'ver'), async (req, res) => {
   try { return res.json(toApiShape(await prisma.producto.findMany({ where: { empresaId: req.empresaId! }, orderBy: { id: 'desc' } }))); }
   catch (error) { return res.status(500).json({ error: String(error) }); }

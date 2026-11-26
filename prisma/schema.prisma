@@ -20,6 +20,7 @@ model Empresa {
   movimientos   MovimientoCabecera[]
   detalles      MovimientoDetalle[]
   productos     Producto[]
+  codigosProducto CodigoProducto[]
   proyectos     Proyecto[]
   terceros      Tercero[]
   tiposComprobante TipoComprobante[]
@@ -166,6 +167,19 @@ model Producto {
   @@unique([empresaId, codigo], map: "productos_empresa_id_codigo_key")
   @@unique([empresaId, id], map: "productos_empresa_id_id_key")
   @@map("productos")
+}
+
+model CodigoProducto {
+  id          Int     @id(map: "codigos_producto_pkey") @default(autoincrement())
+  empresaId   Int     @map("empresa_id")
+  codigo      String  @db.Text
+  nombre      String  @db.Text
+  descripcion String? @db.Text
+  activo      Boolean @default(true)
+  empresa     Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "codigos_producto_empresa_id_fkey")
+
+  @@unique([empresaId, codigo], map: "codigos_producto_empresa_id_codigo_key")
+  @@map("codigos_producto")
 }
 
 model Proyecto {
