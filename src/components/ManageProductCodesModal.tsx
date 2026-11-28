@@ -15,13 +15,15 @@ export interface ProductCodeBase {
   codigo: string;
   nombre: string;
   descripcion: string | null;
-  activo: boolean;
+  estado: boolean;
+  es_activo: boolean;
 }
 
 export interface ProductCodeBaseInput {
   codigo: string;
   nombre: string;
   descripcion: string;
+  es_activo: boolean;
 }
 
 interface ManageProductCodesModalProps {
@@ -30,10 +32,10 @@ interface ManageProductCodesModalProps {
   onClose: () => void;
   onSave: (data: ProductCodeBaseInput, id?: number) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
-  onToggleActive: (id: number, activo: boolean) => Promise<void>;
+  onToggleActive: (id: number, estado: boolean) => Promise<void>;
 }
 
-const emptyForm: ProductCodeBaseInput = { codigo: '', nombre: '', descripcion: '' };
+const emptyForm: ProductCodeBaseInput = { codigo: '', nombre: '', descripcion: '', es_activo: false };
 
 export default function ManageProductCodesModal({
   isOpen,
@@ -81,7 +83,7 @@ export default function ManageProductCodesModal({
 
   const startEditing = (item: ProductCodeBase) => {
     setEditingId(item.id);
-    setForm({ codigo: item.codigo, nombre: item.nombre, descripcion: item.descripcion ?? '' });
+    setForm({ codigo: item.codigo, nombre: item.nombre, descripcion: item.descripcion ?? '', es_activo: item.es_activo });
     setError('');
   };
 
@@ -151,7 +153,7 @@ export default function ManageProductCodesModal({
                   placeholder="Activos"
                 />
               </div>
-              <div className="md:col-span-5">
+              <div className="md:col-span-3">
                 <label htmlFor="product-code-base-description" className="mb-1 block text-xs font-semibold text-gray-600">Descripción</label>
                 <input
                   id="product-code-base-description"
@@ -160,6 +162,20 @@ export default function ManageProductCodesModal({
                   className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                   placeholder="Opcional"
                 />
+              </div>
+              <div className=" md:col-span-1">
+                <span className="text-xs font-semibold text-gray-600">Es activo</span>
+                <br/>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.es_activo}
+                  aria-label="El código base corresponde a activos"
+                  onClick={() => setForm((current) => ({ ...current, es_activo: !current.es_activo }))}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${form.es_activo ? 'bg-indigo-600' : 'bg-gray-300'}`}
+                >
+                  <span className={`inline-block size-5 rounded-full bg-white shadow transition-transform ${form.es_activo ? 'translate-x-5' : 'translate-x-0.5'}`} />
+                </button>
               </div>
               <div className="flex items-end gap-2 md:col-span-2">
                 <button
@@ -182,7 +198,7 @@ export default function ManageProductCodesModal({
               <table className="w-full min-w-[720px] text-left text-sm">
                 <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-600">
                   <tr>
-                    <th className="px-4 py-3">ID</th>
+                    {/*<th className="px-4 py-3">ID</th>*/}
                     <th className="px-4 py-3">Código</th>
                     <th className="px-4 py-3">Nombre</th>
                     <th className="px-4 py-3">Descripción</th>
@@ -192,14 +208,14 @@ export default function ManageProductCodesModal({
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {items.map((item) => (
-                    <tr key={item.id} className={!item.activo ? 'bg-gray-50/70 text-gray-500' : 'bg-white'}>
-                      <td className="px-4 py-3 tabular-nums">{item.id}</td>
+                    <tr key={item.id} className={!item.estado ? 'bg-gray-50/70 text-gray-500' : 'bg-white'}>
+                      {/*<td className="px-4 py-3 tabular-nums">{item.id}</td>*/}
                       <td className="px-4 py-3 font-mono font-semibold text-gray-900">{item.codigo}</td>
                       <td className="px-4 py-3 font-medium text-gray-800">{item.nombre}</td>
                       <td className="max-w-xs truncate px-4 py-3" title={item.descripcion ?? ''}>{item.descripcion || '—'}</td>
                       <td className="px-4 py-3">
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${item.activo ? 'bg-green-50 text-green-700' : 'bg-gray-200 text-gray-600'}`}>
-                          {item.activo ? 'Activo' : 'Inactivo'}
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${item.estado ? 'bg-green-50 text-green-700' : 'bg-gray-200 text-gray-600'}`}>
+                          {item.estado ? 'Activo' : 'Inactivo'}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -213,7 +229,7 @@ export default function ManageProductCodesModal({
                           >
                             <Pencil className="size-4" />
                           </button>
-                          {item.activo ? (
+                          {item.estado ? (
                             <button
                               type="button"
                               onClick={() => void handleDeactivate(item)}

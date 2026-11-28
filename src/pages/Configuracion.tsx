@@ -256,11 +256,11 @@ export default function Configuracion() {
     if (activeOption) await refreshOption(activeOption);
   };
 
-  const handleToggleProductCode = async (id: number, activo: boolean) => {
+  const handleToggleProductCode = async (id: number, estado: boolean) => {
     const response = await authFetch(`/api/codigos-producto/${id}/estado`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ activo }),
+      body: JSON.stringify({ estado }),
     });
     if (!response.ok) throw new Error(await responseError(response));
     if (activeOption) await refreshOption(activeOption);

@@ -35,11 +35,20 @@ async function startServer() {
       'http://127.0.0.1:5173',
     ]),
   ]);
+  const isAllowedDevelopmentOrigin = (origin: string) => {
+    if (process.env.NODE_ENV === 'production') return false;
+    try {
+      const url = new URL(origin);
+      return url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
+    } catch {
+      return false;
+    }
+  };
 
   await initAuthTables();
   app.use(cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+      if (!origin || allowedOrigins.has(origin) || isAllowedDevelopmentOrigin(origin)) return callback(null, true);
       return callback(null, false);
     },
     credentials: true,

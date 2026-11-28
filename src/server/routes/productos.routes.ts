@@ -96,12 +96,14 @@ router.post('/codigos-producto', checkPermiso('productos', 'editar'), async (req
   const codigo = typeof req.body?.codigo === 'string' ? req.body.codigo.trim().toUpperCase() : '';
   const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim().toUpperCase() : '';
   const descripcion = typeof req.body?.descripcion === 'string' ? req.body.descripcion.trim() : '';
+  const esActivo = req.body?.es_activo;
   if (!codigo) return res.status(400).json({ error: 'El código base es obligatorio.' });
   if (!nombre) return res.status(400).json({ error: 'El nombre es obligatorio.' });
+  if (typeof esActivo !== 'boolean') return res.status(400).json({ error: 'Indica si el código base corresponde a un activo.' });
 
   try {
     const row = await prisma.codigoProducto.create({
-      data: { empresaId: req.empresaId!, codigo, nombre, descripcion: descripcion || null },
+      data: { empresaId: req.empresaId!, codigo, nombre, descripcion: descripcion || null, esActivo },
     });
     return res.status(201).json(toApiShape(row));
   } catch (error) {
@@ -114,14 +116,16 @@ router.put('/codigos-producto/:id', checkPermiso('productos', 'editar'), async (
   const codigo = typeof req.body?.codigo === 'string' ? req.body.codigo.trim().toUpperCase() : '';
   const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim().toUpperCase() : '';
   const descripcion = typeof req.body?.descripcion === 'string' ? req.body.descripcion.trim() : '';
+  const esActivo = req.body?.es_activo;
   if (!id) return res.status(400).json({ error: 'ID inválido.' });
   if (!codigo) return res.status(400).json({ error: 'El código base es obligatorio.' });
   if (!nombre) return res.status(400).json({ error: 'El nombre es obligatorio.' });
+  if (typeof esActivo !== 'boolean') return res.status(400).json({ error: 'Indica si el código base corresponde a un activo.' });
 
   try {
     const result = await prisma.codigoProducto.updateMany({
       where: { id, empresaId: req.empresaId! },
-      data: { codigo, nombre, descripcion: descripcion || null },
+      data: { codigo, nombre, descripcion: descripcion || null, esActivo },
     });
     if (!result.count) return res.status(404).json({ error: 'Código base no encontrado.' });
     return res.json(toApiShape(await prisma.codigoProducto.findUniqueOrThrow({ where: { id } })));
@@ -136,7 +140,7 @@ router.delete('/codigos-producto/:id', checkPermiso('productos', 'eliminar'), as
   try {
     const result = await prisma.codigoProducto.updateMany({
       where: { id, empresaId: req.empresaId! },
-      data: { activo: false },
+      data: { estado: false },
     });
     if (!result.count) return res.status(404).json({ error: 'Código base no encontrado.' });
     return res.json({ success: true });
@@ -144,11 +148,11 @@ router.delete('/codigos-producto/:id', checkPermiso('productos', 'eliminar'), as
 });
 router.patch('/codigos-producto/:id/estado', checkPermiso('productos', 'editar'), async (req, res) => {
   const id = parseId(req.params.id);
-  if (!id || typeof req.body?.activo !== 'boolean') return res.status(400).json({ error: 'ID o estado inválido.' });
+  if (!id || typeof req.body?.estado !== 'boolean') return res.status(400).json({ error: 'ID o estado inválido.' });
   try {
     const result = await prisma.codigoProducto.updateMany({
       where: { id, empresaId: req.empresaId! },
-      data: { activo: req.body.activo },
+      data: { estado: req.body.estado },
     });
     if (!result.count) return res.status(404).json({ error: 'Código base no encontrado.' });
     return res.json({ success: true });

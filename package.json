@@ -6,7 +6,7 @@
   "scripts": {
     "dev:backend": "tsx server.ts",
     "dev:frontend": "vite",
-    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev": "node scripts/dev.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",

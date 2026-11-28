@@ -374,6 +374,40 @@ export default function Productos() {
               <DialogDescription className="sr-only">Formulario para crear o editar un producto.</DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="flex min-w-0 items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <label htmlFor="producto-existencia-select" className="block text-sm font-medium text-gray-700 mb-1">Tipo Existencia</label>
+                  <Select
+                    value={formData.codigo_existencia_sunat}
+                    onValueChange={value => {
+                      const val = String(value ?? '');
+                      const tipoObj = tiposExistencia.find(t => t.codigo_sunat === val);
+                      setFormData({...formData, codigo_existencia_sunat: val, tipo_mercaderia: tipoObj ? tipoObj.nombre : 'MERCADERIA'});
+                    }}
+                    items={tiposExistencia.length > 0
+                      ? tiposExistencia.map(tipo => ({ value: tipo.codigo_sunat, label: `${tipo.codigo_sunat} - ${tipo.nombre}` }))
+                      : [{ value: '01', label: '01 - MERCADERIA' }]}
+                  >
+                    <SelectTrigger id="producto-existencia-select"><SelectValue placeholder="Seleccione tipo..." /></SelectTrigger>
+                    <SelectContent>
+                    {tiposExistencia.map(t => (
+                        <SelectItem key={t.id} value={t.codigo_sunat}>{t.codigo_sunat} - {t.nombre}</SelectItem>
+                    ))}
+                    {tiposExistencia.length === 0 && (
+                        <SelectItem value="01">01 - MERCADERIA</SelectItem>
+                    )}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTiposModal(true)}
+                  className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  title="Gestionar Tipos de Existencia"
+                >
+                  <Settings className="w-5 h-5" />
+                </button>
+              </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Código</label>
                 <input 
@@ -390,66 +424,30 @@ export default function Productos() {
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                 />
               </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="flex min-w-0 items-end gap-2">
-                  <div className="min-w-0 flex-1">
-                    <label htmlFor="producto-unidad-select" className="block text-sm font-medium text-gray-700 mb-1">Unidad Medida</label>
-                    <Select
-                      value={formData.unidad_medida}
-                      onValueChange={value => setFormData({ ...formData, unidad_medida: String(value ?? '') })}
-                      items={unidades.map(unidad => ({ value: unidad.nombre, label: unidad.nombre }))}
-                    >
-                      <SelectTrigger id="producto-unidad-select"><SelectValue placeholder="Seleccione unidad..." /></SelectTrigger>
-                      <SelectContent>
-                      {unidades.map(u => (
-                          <SelectItem key={u.id} value={u.nombre}>{u.nombre}</SelectItem>
-                      ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <button 
-                    type="button"
-                    onClick={() => setShowUnidadesModal(true)}
-                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                    title="Gestionar Unidades"
+              <div className="flex min-w-0 items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <label htmlFor="producto-unidad-select" className="block text-sm font-medium text-gray-700 mb-1">Unidad Medida</label>
+                  <Select
+                    value={formData.unidad_medida}
+                    onValueChange={value => setFormData({ ...formData, unidad_medida: String(value ?? '') })}
+                    items={unidades.map(unidad => ({ value: unidad.nombre, label: unidad.nombre }))}
                   >
-                    <Settings className="w-5 h-5" />
-                  </button>
+                    <SelectTrigger id="producto-unidad-select"><SelectValue placeholder="Seleccione unidad..." /></SelectTrigger>
+                    <SelectContent>
+                    {unidades.map(u => (
+                        <SelectItem key={u.id} value={u.nombre}>{u.nombre}</SelectItem>
+                    ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="flex min-w-0 items-end gap-2">
-                  <div className="min-w-0 flex-1">
-                    <label htmlFor="producto-existencia-select" className="block text-sm font-medium text-gray-700 mb-1">Tipo Existencia</label>
-                    <Select
-                      value={formData.codigo_existencia_sunat}
-                      onValueChange={value => {
-                        const val = String(value ?? '');
-                        const tipoObj = tiposExistencia.find(t => t.codigo_sunat === val);
-                        setFormData({...formData, codigo_existencia_sunat: val, tipo_mercaderia: tipoObj ? tipoObj.nombre : 'MERCADERIA'});
-                      }}
-                      items={tiposExistencia.length > 0
-                        ? tiposExistencia.map(tipo => ({ value: tipo.codigo_sunat, label: `${tipo.codigo_sunat} - ${tipo.nombre}` }))
-                        : [{ value: '01', label: '01 - MERCADERIA' }]}
-                    >
-                      <SelectTrigger id="producto-existencia-select"><SelectValue placeholder="Seleccione tipo..." /></SelectTrigger>
-                      <SelectContent>
-                      {tiposExistencia.map(t => (
-                          <SelectItem key={t.id} value={t.codigo_sunat}>{t.codigo_sunat} - {t.nombre}</SelectItem>
-                      ))}
-                      {tiposExistencia.length === 0 && (
-                          <SelectItem value="01">01 - MERCADERIA</SelectItem>
-                      )}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <button 
-                    type="button"
-                    onClick={() => setShowTiposModal(true)}
-                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                    title="Gestionar Tipos de Existencia"
-                  >
-                    <Settings className="w-5 h-5" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowUnidadesModal(true)}
+                  className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  title="Gestionar Unidades"
+                >
+                  <Settings className="w-5 h-5" />
+                </button>
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Stock Mínimo (Alertas)</label>

@@ -5,6 +5,7 @@ import {defineConfig, loadEnv} from 'vite';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
+  const apiPort = process.env.VITE_API_PORT || env.VITE_API_PORT || '3001';
   return {
     plugins: [react(), tailwindcss()],
     define: {
@@ -19,7 +20,7 @@ export default defineConfig(({mode}) => {
       hmr: process.env.DISABLE_HMR !== 'true',
       proxy: {
         '/api': {
-          target: 'http://localhost:3001',
+          target: `http://127.0.0.1:${apiPort}`,
           changeOrigin: true
         }
       }
