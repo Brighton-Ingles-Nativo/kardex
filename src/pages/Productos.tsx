@@ -8,6 +8,40 @@ import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 
+const normalizeProductName = (value: string) =>
+  value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+const textSimilarity = (left: string, right: string) => {
+  if (!left || !right) return 0;
+
+  let previousRow = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let leftIndex = 1; leftIndex <= left.length; leftIndex++) {
+    const currentRow = [leftIndex];
+    for (let rightIndex = 1; rightIndex <= right.length; rightIndex++) {
+      const substitutionCost = left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1;
+      currentRow[rightIndex] = Math.min(
+        currentRow[rightIndex - 1] + 1,
+        previousRow[rightIndex] + 1,
+        previousRow[rightIndex - 1] + substitutionCost,
+      );
+    }
+    previousRow = currentRow;
+  }
+
+  return 1 - previousRow[right.length] / Math.max(left.length, right.length);
+};
+
+const productNameSimilarity = (query: string, productName: string) => {
+  const queryWords = normalizeProductName(query).split(/\s+/).filter(Boolean);
+  const productWords = normalizeProductName(productName).split(/\s+/).filter(Boolean);
+  if (queryWords.length === 0 || productWords.length === 0) return 0;
+
+  const wordScores = queryWords.map((queryWord) => Math.max(
+    ...productWords.map((productWord) => textSimilarity(queryWord, productWord.slice(0, queryWord.length))),
+  ));
+  return wordScores.reduce((total, score) => total + score, 0) / wordScores.length;
+};
+
 export default function Productos() {
   const { hasPermiso } = useAuth();
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -18,6 +52,8 @@ export default function Productos() {
   const [showModal, setShowModal] = useState(false);
   const [showUnidadesModal, setShowUnidadesModal] = useState(false);
   const [showTiposModal, setShowTiposModal] = useState(false);
+  const [showNameSuggestions, setShowNameSuggestions] = useState(false);
+  const [activeNameSuggestion, setActiveNameSuggestion] = useState(-1);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -30,6 +66,53 @@ export default function Productos() {
     codigo_existencia_sunat: '01',
     stock_minimo: '0'
   });
+
+  const normalizedNameQuery = normalizeProductName(formData.nombre);
+  const nameSuggestions = normalizedNameQuery.length < 3
+    ? []
+    : [...new Map(
+        productos
+          .filter((product) => product.id !== editingId && typeof product.nombre === 'string')
+          .map((product) => {
+            const name = String(product.nombre).trim();
+            return [normalizeProductName(name), { name, similarity: productNameSimilarity(formData.nombre, name) }] as const;
+          })
+          .filter(([, suggestion]) => suggestion.similarity >= 0.72)
+      ).values()]
+        .sort((left, right) => right.similarity - left.similarity || left.name.localeCompare(right.name, 'es'))
+        .slice(0, 8)
+        .map(({ name }) => name);
+
+  const chooseNameSuggestion = (name: string) => {
+    setFormData((current) => ({ ...current, nombre: name }));
+    setShowNameSuggestions(false);
+    setActiveNameSuggestion(-1);
+  };
+
+  const handleNameKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!showNameSuggestions || nameSuggestions.length === 0) {
+      if (event.key === 'ArrowDown' && nameSuggestions.length > 0) {
+        event.preventDefault();
+        setShowNameSuggestions(true);
+        setActiveNameSuggestion(0);
+      }
+      return;
+    }
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveNameSuggestion((current) => (current + 1) % nameSuggestions.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveNameSuggestion((current) => (current <= 0 ? nameSuggestions.length - 1 : current - 1));
+    } else if (event.key === 'Enter' && activeNameSuggestion >= 0) {
+      event.preventDefault();
+      chooseNameSuggestion(nameSuggestions[activeNameSuggestion]);
+    } else if (event.key === 'Escape') {
+      setShowNameSuggestions(false);
+      setActiveNameSuggestion(-1);
+    }
+  };
 
   const fetchProductos = () => {
     authFetch('/api/productos')
@@ -105,6 +188,8 @@ export default function Productos() {
       
       setShowModal(false);
       setEditingId(null);
+      setShowNameSuggestions(false);
+      setActiveNameSuggestion(-1);
       setFormData({ codigo: '', nombre: '', unidad_medida: unidades.length > 0 ? unidades[0].nombre : 'UNIDAD', tipo_mercaderia: 'MERCADERIA', codigo_existencia_sunat: '01', stock_minimo: '0' });
       fetchProductos();
     } catch (error) {
@@ -195,6 +280,8 @@ export default function Productos() {
   const resetForm = () => {
     setShowModal(false);
     setEditingId(null);
+    setShowNameSuggestions(false);
+    setActiveNameSuggestion(-1);
     setFormData({ codigo: '', nombre: '', unidad_medida: unidades.length > 0 ? unidades[0].nombre : 'UNIDAD', tipo_mercaderia: 'MERCADERIA', codigo_existencia_sunat: '01', stock_minimo: '0' });
   };
 
@@ -417,12 +504,54 @@ export default function Productos() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
-                <input 
+                <label htmlFor="producto-nombre-input" className="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
+                <div className="relative">
+                  <input
+                  id="producto-nombre-input"
                   required type="text" 
-                  value={formData.nombre} onChange={e => setFormData({...formData, nombre: e.target.value})}
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={showNameSuggestions && nameSuggestions.length > 0}
+                  aria-controls="producto-nombre-sugerencias"
+                  aria-activedescendant={activeNameSuggestion >= 0 ? `producto-nombre-sugerencia-${activeNameSuggestion}` : undefined}
+                  autoComplete="off"
+                  value={formData.nombre}
+                  onFocus={() => setShowNameSuggestions(true)}
+                  onBlur={() => { setShowNameSuggestions(false); setActiveNameSuggestion(-1); }}
+                  onKeyDown={handleNameKeyDown}
+                  onChange={e => {
+                    setFormData({ ...formData, nombre: e.target.value });
+                    setShowNameSuggestions(true);
+                    setActiveNameSuggestion(-1);
+                  }}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                />
+                  />
+                  {showNameSuggestions && nameSuggestions.length > 0 && (
+                    <div
+                      id="producto-nombre-sugerencias"
+                      role="listbox"
+                      aria-label="Sugerencias de nombres de productos"
+                      className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+                    >
+                      {nameSuggestions.map((name, index) => (
+                        <button
+                          key={`${normalizeProductName(name)}-${index}`}
+                          id={`producto-nombre-sugerencia-${index}`}
+                          type="button"
+                          role="option"
+                          aria-selected={activeNameSuggestion === index}
+                          tabIndex={-1}
+                          onPointerDown={(event) => event.preventDefault()}
+                          onMouseEnter={() => setActiveNameSuggestion(index)}
+                          onClick={() => chooseNameSuggestion(name)}
+                          className={`block w-full px-3 py-2 text-left text-sm ${activeNameSuggestion === index ? 'bg-indigo-50 text-indigo-900' : 'text-gray-700 hover:bg-gray-50'}`}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="flex min-w-0 items-end gap-2">
                 <div className="min-w-0 flex-1">
