@@ -175,7 +175,8 @@ model CodigoProducto {
   codigo      String  @db.Text
   nombre      String  @db.Text
   descripcion String? @db.Text
-  activo      Boolean @default(true)
+  estado      Boolean @default(true)
+  esActivo    Boolean @default(false) @map("es_activo")
   empresa     Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "codigos_producto_empresa_id_fkey")
 
   @@unique([empresaId, codigo], map: "codigos_producto_empresa_id_codigo_key")
