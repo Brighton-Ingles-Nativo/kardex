@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+node_modules
+dist
+build
+coverage
+uploads
+.local-postgres
+*.log
+/bakup12nov.sql
+.DS_Store
