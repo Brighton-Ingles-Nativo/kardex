@@ -5,6 +5,31 @@ import { isUniqueConstraintError, parseId, toApiShape } from '../orm-utils.js';
 
 const router = Router();
 
+async function nextProductCode(empresaId: number, prefix: string): Promise<string> {
+  const products = await prisma.producto.findMany({
+    where: { empresaId, codigo: { startsWith: prefix } },
+    select: { codigo: true },
+  });
+  const suffixes = products
+    .map(({ codigo }) => codigo.slice(prefix.length))
+    .filter((suffix) => /^\d+$/.test(suffix))
+    .filter((suffix) => Number.isSafeInteger(Number(suffix)));
+  const highestNumber = suffixes.reduce((highest, suffix) => Math.max(highest, Number(suffix)), -1);
+  const width = Math.max(4, ...suffixes.map((suffix) => suffix.length));
+  return `${prefix}${String(highestNumber + 1).padStart(width, '0')}`;
+}
+
+async function defaultProductUnit(empresaId: number): Promise<string> {
+  const units = await prisma.unidadMedida.findMany({
+    where: { empresaId, activo: true },
+    select: { nombre: true },
+    orderBy: { nombre: 'asc' },
+  });
+  return units.find((unit) => unit.nombre.trim().toUpperCase() === 'UND')?.nombre
+    ?? units[0]?.nombre
+    ?? 'UND';
+}
+
 router.get('/unidades', checkPermiso('productos', 'ver'), async (req, res) => {
   const incluirInactivos = req.query.incluir_inactivos === 'true';
   try {
@@ -164,13 +189,58 @@ router.get('/productos', checkPermiso('productos', 'ver'), async (req, res) => {
   catch (error) { return res.status(500).json({ error: String(error) }); }
 });
 router.post('/productos', checkPermiso('productos', 'crear'), async (req, res) => {
+  const empresaId = req.empresaId!;
+  const codigoBaseId = parseId(String(req.body?.codigo_base_id ?? ''));
+  const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim() : '';
+  if (!codigoBaseId) return res.status(400).json({ error: 'Selecciona un prefijo de código válido.' });
+  if (!nombre) return res.status(400).json({ error: 'El nombre del producto es obligatorio.' });
+
   try {
-    const { codigo, nombre, unidad_medida, tipo_mercaderia, stock_minimo = 0, codigo_existencia_sunat = '01' } = req.body;
-    const product = await prisma.producto.create({
-      data: { empresaId: req.empresaId!, codigo, nombre, unidadMedida: unidad_medida, tipoMercaderia: tipo_mercaderia, stockMinimo: Number(stock_minimo), codigoExistenciaSunat: String(codigo_existencia_sunat) },
+    const codigoBase = await prisma.codigoProducto.findFirst({
+      where: { id: codigoBaseId, empresaId, estado: true },
     });
-    return res.json(toApiShape(product));
-  } catch (error) { return res.status(500).json({ error: String(error) }); }
+    if (!codigoBase) return res.status(400).json({ error: 'El prefijo seleccionado no está disponible.' });
+
+    const prefix = codigoBase.codigo.trim().toUpperCase();
+    const { tipo_mercaderia, stock_actual = 0, codigo_existencia_sunat = '01' } = req.body;
+    const productData = {
+      empresaId,
+      nombre,
+      unidadMedida: await defaultProductUnit(empresaId),
+      tipoMercaderia: tipo_mercaderia,
+      stockActual: Number(stock_actual),
+      codigoExistenciaSunat: String(codigo_existencia_sunat),
+    };
+
+    if (codigoBase.esActivo) {
+      const correlativo = typeof req.body?.codigo_correlativo === 'string'
+        ? req.body.codigo_correlativo.trim()
+        : '';
+      if (!/^\d+$/.test(correlativo)) {
+        return res.status(400).json({ error: 'El correlativo del activo debe contener solo números.' });
+      }
+      const product = await prisma.producto.create({
+        data: { ...productData, codigo: `${prefix}${correlativo}` },
+      });
+      return res.json(toApiShape(product));
+    }
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const codigo = await nextProductCode(empresaId, prefix);
+      try {
+        const product = await prisma.producto.create({ data: { ...productData, codigo } });
+        return res.json(toApiShape(product));
+      } catch (error) {
+        if (isUniqueConstraintError(error) && attempt < 4) continue;
+        if (isUniqueConstraintError(error)) return res.status(409).json({ error: 'No se pudo reservar el siguiente código. Intenta nuevamente.' });
+        throw error;
+      }
+    }
+    return res.status(409).json({ error: 'No se pudo generar el siguiente código.' });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) return res.status(409).json({ error: 'Ese código de producto ya existe.' });
+    return res.status(500).json({ error: String(error) });
+  }
 });
 router.post('/productos/bulk', checkPermiso('productos', 'crear'), async (req, res) => {
   const { productos } = req.body;
@@ -211,10 +281,10 @@ router.put('/productos/:id', checkPermiso('productos', 'editar'), async (req, re
   const id = parseId(req.params.id);
   if (!id) return res.status(400).json({ error: 'ID inválido' });
   try {
-    const { codigo, nombre, unidad_medida, tipo_mercaderia, stock_minimo = 0, codigo_existencia_sunat = '01' } = req.body;
+    const { codigo, nombre, unidad_medida, tipo_mercaderia, stock_actual = 0, codigo_existencia_sunat = '01' } = req.body;
     const result = await prisma.producto.updateMany({
       where: { id, empresaId: req.empresaId! },
-      data: { codigo, nombre, unidadMedida: unidad_medida, tipoMercaderia: tipo_mercaderia, stockMinimo: Number(stock_minimo), codigoExistenciaSunat: String(codigo_existencia_sunat) },
+      data: { codigo, nombre, unidadMedida: unidad_medida, tipoMercaderia: tipo_mercaderia, stockActual: Number(stock_actual), codigoExistenciaSunat: String(codigo_existencia_sunat) },
     });
     if (!result.count) return res.status(404).json({ error: 'Producto no encontrado' });
     return res.json(toApiShape(await prisma.producto.findUniqueOrThrow({ where: { empresaId_id: { empresaId: req.empresaId!, id } } })));
