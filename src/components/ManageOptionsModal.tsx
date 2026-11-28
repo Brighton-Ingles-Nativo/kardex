@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { Loader2, Plus, Trash2 } from 'lucide-react';
+import { Loader2, Plus, Power, Trash2 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -15,11 +15,14 @@ interface ManageOptionsModalProps {
   onClose: () => void;
   title: string;
   items: any[];
-  onAdd: (name: string, code?: string) => Promise<void>;
+  onAdd: (name: string, code?: string, typeMovement?: string) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
+  onToggleActive?: (id: number, activo: boolean) => Promise<void>;
   placeholder?: string;
   labelField?: string;
   codeLabel?: string;
+  typeMovementLabel?: string;
+  deleteDescription?: string;
 }
 
 export default function ManageOptionsModal({
@@ -29,14 +32,18 @@ export default function ManageOptionsModal({
   items,
   onAdd,
   onDelete,
+  onToggleActive,
   placeholder = 'Nuevo nombre...',
   labelField = 'nombre',
   codeLabel,
+  typeMovementLabel,
+  deleteDescription,
 }: ManageOptionsModalProps) {
   const inputId = useId();
   const codeInputId = useId();
   const [newValue, setNewValue] = useState('');
   const [newCode, setNewCode] = useState('');
+  const [newMovementType, setNewMovementType] = useState('ENTRADA');
   const [loading, setLoading] = useState(false);
   const [actionId, setActionId] = useState<number | null>(null);
   const [actionError, setActionError] = useState('');
@@ -49,7 +56,7 @@ export default function ManageOptionsModal({
     setActionError('');
     setLoading(true);
     try {
-      await onAdd(newValue.trim(), codeLabel ? newCode.trim() : undefined);
+      await onAdd(newValue.trim(), codeLabel ? newCode.trim() : undefined, typeMovementLabel ? newMovementType : undefined);
       setNewValue('');
       setNewCode('');
     } catch (error) {
@@ -62,9 +69,9 @@ export default function ManageOptionsModal({
 
   const handleDelete = async (id: number) => {
     const confirmed = await confirm({
-      title: 'Eliminar opción',
-      description: '¿Estás seguro de eliminar este elemento? Si está en uso, no podrá eliminarse.',
-      confirmLabel: 'Eliminar',
+      title: deleteDescription ? 'Desactivar opción' : 'Eliminar opción',
+      description: deleteDescription ?? '¿Estás seguro de eliminar este elemento? Si está en uso, no podrá eliminarse.',
+      confirmLabel: deleteDescription ? 'Desactivar' : 'Eliminar',
       destructive: true,
     });
     if (!confirmed) return;
@@ -75,7 +82,7 @@ export default function ManageOptionsModal({
       await onDelete(id);
     } catch (error) {
       console.error(error);
-      setActionError('No se pudo eliminar. Es posible que la opción esté en uso.');
+      setActionError(deleteDescription ? 'No se pudo desactivar la opción.' : 'No se pudo eliminar. Es posible que la opción esté en uso.');
     } finally {
       setActionId(null);
     }
@@ -112,6 +119,21 @@ export default function ManageOptionsModal({
                   />
                 </>
               )}
+              {typeMovementLabel && (
+                <>
+                  <label className="sr-only" htmlFor={`${inputId}-movement`}>{typeMovementLabel}</label>
+                  <select
+                    id={`${inputId}-movement`}
+                    value={newMovementType}
+                    onChange={(event) => setNewMovementType(event.target.value)}
+                    className="w-32 shrink-0 rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm outline-none transition-colors focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                  >
+                    <option value="ENTRADA">ENTRADA</option>
+                    <option value="SALIDA">SALIDA</option>
+                    <option value="AJUSTE">AJUSTE</option>
+                  </select>
+                </>
+              )}
               <label className="sr-only" htmlFor={inputId}>Nueva opción</label>
               <input
                 id={inputId}
@@ -141,16 +163,46 @@ export default function ManageOptionsModal({
                     key={item.id}
                     className="group flex min-h-11 items-center justify-between gap-3 rounded-lg border border-gray-200 px-3.5 py-2 transition-colors hover:bg-gray-50"
                   >
-                    <span className="min-w-0 truncate text-sm font-medium text-gray-800">{item[labelField]}</span>
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(item.id)}
-                      disabled={actionId === item.id}
-                      aria-label={`Eliminar ${item[labelField]}`}
-                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-50"
-                    >
-                      {actionId === item.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-                    </button>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="min-w-0 truncate text-sm font-medium text-gray-800">{item[labelField]}</span>
+                      {onToggleActive && (
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${item.activo ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'}`}>
+                          {item.activo ? 'Activo' : 'Inactivo'}
+                        </span>
+                      )}
+                    </div>
+                    {onToggleActive ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setActionError('');
+                          setActionId(item.id);
+                          try {
+                            await onToggleActive(item.id, !item.activo);
+                          } catch (error) {
+                            setActionError(error instanceof Error ? error.message : 'No se pudo actualizar el estado.');
+                          } finally {
+                            setActionId(null);
+                          }
+                        }}
+                        disabled={actionId === item.id}
+                        aria-label={`${item.activo ? 'Desactivar' : 'Activar'} ${item[labelField]}`}
+                        className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-50 ${item.activo ? 'text-gray-500 hover:bg-gray-100' : 'text-green-700 hover:bg-green-50'}`}
+                      >
+                        {actionId === item.id ? <Loader2 className="size-4 animate-spin" /> : <Power className="size-4" />}
+                        {item.activo ? 'Desactivar' : 'Activar'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(item.id)}
+                        disabled={actionId === item.id}
+                        aria-label={`Eliminar ${item[labelField]}`}
+                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-50"
+                      >
+                        {actionId === item.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                      </button>
+                    )}
                   </div>
                 ))
               )}

@@ -4,6 +4,7 @@ import { ArrowRightLeft, Boxes, Package, Settings, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuth, authFetch } from '@/contexts/AuthContext';
 import ManageOptionsModal from '@/components/ManageOptionsModal';
+import ManageProductCodesModal, { type ProductCodeBase, type ProductCodeBaseInput } from '@/components/ManageProductCodesModal';
 import {
   canAccessConfiguration,
   canManageConfigurationSection,
@@ -12,6 +13,8 @@ import {
 type ConfigurationKey =
   | 'unidades'
   | 'tiposExistencia'
+  | 'tiposOperacion'
+  | 'codigosProducto'
   | 'tiposTercero'
   | 'tiposComprobante'
   | 'areas'
@@ -26,6 +29,8 @@ interface ConfigurationOption {
   placeholder: string;
   description: string;
   codeLabel?: string;
+  typeMovementLabel?: string;
+  includeInactive?: boolean;
 }
 
 interface ConfigurationSection {
@@ -47,6 +52,7 @@ const sections: ConfigurationSection[] = [
         key: 'unidades',
         title: 'Unidades de medida',
         endpoint: '/api/unidades',
+        includeInactive: true,
         placeholder: 'Ej. MILLAR, PAQUETE...',
         description: 'Unidades que se muestran en los formularios de productos.',
       },
@@ -54,9 +60,17 @@ const sections: ConfigurationSection[] = [
         key: 'tiposExistencia',
         title: 'Tipos de existencia',
         endpoint: '/api/tipos-existencia',
+        includeInactive: true,
         placeholder: 'Nombre del tipo...',
         description: 'Clasificación SUNAT usada por los productos.',
         codeLabel: 'Código SUNAT',
+      },
+      {
+        key: 'codigosProducto',
+        title: 'Códigos base de productos',
+        endpoint: '/api/codigos-producto',
+        placeholder: 'Prefijos para clasificar productos.',
+        description: 'Prefijos base utilizados para organizar los códigos de productos.',
       },
     ],
   },
@@ -82,9 +96,20 @@ const sections: ConfigurationSection[] = [
     icon: ArrowRightLeft,
     options: [
       {
+        key: 'tiposOperacion',
+        title: 'Tipos de operación',
+        endpoint: '/api/tipos-operacion',
+        includeInactive: true,
+        placeholder: 'Nombre de la operación...',
+        description: 'Operaciones SUNAT disponibles para registrar movimientos.',
+        codeLabel: 'Código SUNAT',
+        typeMovementLabel: 'Clasificación',
+      },
+      {
         key: 'tiposComprobante',
         title: 'Tipos de comprobante',
         endpoint: '/api/tipos-comprobante',
+        includeInactive: true,
         placeholder: 'Ej. GUÍA DE REMISIÓN...',
         description: 'Documentos disponibles como respaldo del movimiento.',
       },
@@ -109,14 +134,17 @@ const sections: ConfigurationSection[] = [
 const emptyItems: Record<ConfigurationKey, any[]> = {
   unidades: [],
   tiposExistencia: [],
+  tiposOperacion: [],
+  codigosProducto: [],
   tiposTercero: [],
   tiposComprobante: [],
   areas: [],
   proyectos: [],
 };
 
-async function fetchConfigurationItems(endpoint: string): Promise<any[]> {
-  const response = await authFetch(endpoint);
+async function fetchConfigurationItems(endpoint: string, includeInactive = false): Promise<any[]> {
+  const url = includeInactive ? `${endpoint}?incluir_inactivos=true` : endpoint;
+  const response = await authFetch(url);
   if (!response.ok) throw new Error('No se pudo cargar el catálogo.');
   return response.json();
 }
@@ -153,7 +181,7 @@ export default function Configuracion() {
     setLoading(true);
     setLoadError('');
 
-    Promise.all(options.map(async (option) => [option.key, await fetchConfigurationItems(option.endpoint)] as const))
+    Promise.all(options.map(async (option) => [option.key, await fetchConfigurationItems(option.endpoint, option.includeInactive)] as const))
       .then((entries) => {
         if (cancelled) return;
         setItemsByKey((current) => ({ ...current, ...Object.fromEntries(entries) }));
@@ -171,14 +199,15 @@ export default function Configuracion() {
   if (!canAccessConfiguration(hasPermiso)) return <Navigate to="/" replace />;
 
   const refreshOption = async (option: ConfigurationOption) => {
-    const items = await fetchConfigurationItems(option.endpoint);
+    const items = await fetchConfigurationItems(option.endpoint, option.includeInactive);
     setItemsByKey((current) => ({ ...current, [option.key]: items }));
   };
 
-  const handleAdd = async (name: string, code?: string) => {
+  const handleAdd = async (name: string, code?: string, typeMovement?: string) => {
     if (!activeOption) return;
     const body: Record<string, string> = { nombre: name };
     if (activeOption.codeLabel) body.codigo_sunat = code?.trim() || '';
+    if (activeOption.typeMovementLabel) body.tipo_movimiento = typeMovement || 'ENTRADA';
 
     const response = await authFetch(activeOption.endpoint, {
       method: 'POST',
@@ -197,6 +226,44 @@ export default function Configuracion() {
     const response = await authFetch(`${activeOption.endpoint}/${id}`, { method: 'DELETE' });
     if (!response.ok) throw new Error(await responseError(response));
     await refreshOption(activeOption);
+  };
+
+  const handleToggleActive = async (id: number, activo: boolean) => {
+    if (!activeOption) return;
+    const response = await authFetch(`${activeOption.endpoint}/${id}/estado`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activo }),
+    });
+    if (!response.ok) throw new Error(await responseError(response));
+    await refreshOption(activeOption);
+  };
+
+  const handleSaveProductCode = async (data: ProductCodeBaseInput, id?: number) => {
+    const endpoint = `/api/codigos-producto${id ? `/${id}` : ''}`;
+    const response = await authFetch(endpoint, {
+      method: id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error(await responseError(response));
+    if (activeOption) await refreshOption(activeOption);
+  };
+
+  const handleDeleteProductCode = async (id: number) => {
+    const response = await authFetch(`/api/codigos-producto/${id}`, { method: 'DELETE' });
+    if (!response.ok) throw new Error(await responseError(response));
+    if (activeOption) await refreshOption(activeOption);
+  };
+
+  const handleToggleProductCode = async (id: number, estado: boolean) => {
+    const response = await authFetch(`/api/codigos-producto/${id}/estado`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ estado }),
+    });
+    if (!response.ok) throw new Error(await responseError(response));
+    if (activeOption) await refreshOption(activeOption);
   };
 
   return (
@@ -262,7 +329,7 @@ export default function Configuracion() {
         })}
       </div>
 
-      {activeOption && (
+      {activeOption && activeOption.key !== 'codigosProducto' && (
         <ManageOptionsModal
           isOpen
           onClose={() => setActiveKey(null)}
@@ -270,8 +337,20 @@ export default function Configuracion() {
           items={itemsByKey[activeOption.key]}
           onAdd={handleAdd}
           onDelete={handleDelete}
+          onToggleActive={activeOption.includeInactive ? handleToggleActive : undefined}
           placeholder={activeOption.placeholder}
           codeLabel={activeOption.codeLabel}
+          typeMovementLabel={activeOption.typeMovementLabel}
+        />
+      )}
+      {activeOption?.key === 'codigosProducto' && (
+        <ManageProductCodesModal
+          isOpen
+          onClose={() => setActiveKey(null)}
+          items={itemsByKey.codigosProducto as ProductCodeBase[]}
+          onSave={handleSaveProductCode}
+          onDelete={handleDeleteProductCode}
+          onToggleActive={handleToggleProductCode}
         />
       )}
     </div>

@@ -8,6 +8,56 @@ import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 
+const normalizeProductName = (value: string) =>
+  value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+const textSimilarity = (left: string, right: string) => {
+  if (!left || !right) return 0;
+
+  let previousRow = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let leftIndex = 1; leftIndex <= left.length; leftIndex++) {
+    const currentRow = [leftIndex];
+    for (let rightIndex = 1; rightIndex <= right.length; rightIndex++) {
+      const substitutionCost = left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1;
+      currentRow[rightIndex] = Math.min(
+        currentRow[rightIndex - 1] + 1,
+        previousRow[rightIndex] + 1,
+        previousRow[rightIndex - 1] + substitutionCost,
+      );
+    }
+    previousRow = currentRow;
+  }
+
+  return 1 - previousRow[right.length] / Math.max(left.length, right.length);
+};
+
+const productNameSimilarity = (query: string, productName: string) => {
+  const queryWords = normalizeProductName(query).split(/\s+/).filter(Boolean);
+  const productWords = normalizeProductName(productName).split(/\s+/).filter(Boolean);
+  if (queryWords.length === 0 || productWords.length === 0) return 0;
+
+  const wordScores = queryWords.map((queryWord) => Math.max(
+    ...productWords.map((productWord) => textSimilarity(queryWord, productWord.slice(0, queryWord.length))),
+  ));
+  return wordScores.reduce((total, score) => total + score, 0) / wordScores.length;
+};
+
+const nextProductCode = (prefix: string, products: any[]) => {
+  const numericSuffixes = products
+    .map((product) => String(product.codigo ?? '').trim())
+    .filter((code) => code.toUpperCase().startsWith(prefix.toUpperCase()))
+    .map((code) => code.slice(prefix.length))
+    .filter((suffix) => /^\d+$/.test(suffix));
+  const highestNumber = numericSuffixes.reduce((highest, suffix) => Math.max(highest, Number(suffix)), -1);
+  const width = Math.max(4, ...numericSuffixes.map((suffix) => suffix.length));
+  return `${prefix}${String(highestNumber + 1).padStart(width, '0')}`;
+};
+
+const defaultProductUnit = (units: any[]) =>
+  units.find((unit) => String(unit.nombre).trim().toUpperCase() === 'UND')?.nombre
+  ?? units[0]?.nombre
+  ?? 'UND';
+
 export default function Productos() {
   const { hasPermiso } = useAuth();
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -15,9 +65,12 @@ export default function Productos() {
   const [productos, setProductos] = useState<any[]>([]);
   const [unidades, setUnidades] = useState<any[]>([]);
   const [tiposExistencia, setTiposExistencia] = useState<any[]>([]);
+  const [codigosBase, setCodigosBase] = useState<any[]>([]);
   const [showModal, setShowModal] = useState(false);
-  const [showUnidadesModal, setShowUnidadesModal] = useState(false);
   const [showTiposModal, setShowTiposModal] = useState(false);
+  const [showNameSuggestions, setShowNameSuggestions] = useState(false);
+  const [activeNameSuggestion, setActiveNameSuggestion] = useState(-1);
+  const [codigoBaseId, setCodigoBaseId] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -25,11 +78,78 @@ export default function Productos() {
   const [formData, setFormData] = useState({
     codigo: '',
     nombre: '',
-    unidad_medida: 'UNIDAD',
+    unidad_medida: 'UND',
     tipo_mercaderia: 'MERCADERIA',
     codigo_existencia_sunat: '01',
-    stock_minimo: '0'
+    stock_actual: '0'
   });
+
+  const normalizedNameQuery = normalizeProductName(formData.nombre);
+  const nameSuggestions = normalizedNameQuery.length < 3
+    ? []
+    : [...new Map(
+        productos
+          .filter((product) => product.id !== editingId && typeof product.nombre === 'string')
+          .map((product) => {
+            const name = String(product.nombre).trim();
+            return [normalizeProductName(name), { name, similarity: productNameSimilarity(formData.nombre, name) }] as const;
+          })
+          .filter(([, suggestion]) => suggestion.similarity >= 0.72)
+      ).values()]
+        .sort((left, right) => right.similarity - left.similarity || left.name.localeCompare(right.name, 'es'))
+        .slice(0, 8)
+        .map(({ name }) => name);
+  const codigoBaseSeleccionado = codigosBase.find((base) => String(base.id) === codigoBaseId);
+  const codigoCorrelativo = codigoBaseSeleccionado && formData.codigo.startsWith(codigoBaseSeleccionado.codigo)
+    ? formData.codigo.slice(codigoBaseSeleccionado.codigo.length)
+    : '';
+
+  const chooseNameSuggestion = (name: string) => {
+    setFormData((current) => ({ ...current, nombre: name }));
+    setShowNameSuggestions(false);
+    setActiveNameSuggestion(-1);
+  };
+
+  const handleNameKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!showNameSuggestions || nameSuggestions.length === 0) {
+      if (event.key === 'ArrowDown' && nameSuggestions.length > 0) {
+        event.preventDefault();
+        setShowNameSuggestions(true);
+        setActiveNameSuggestion(0);
+      }
+      return;
+    }
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveNameSuggestion((current) => (current + 1) % nameSuggestions.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveNameSuggestion((current) => (current <= 0 ? nameSuggestions.length - 1 : current - 1));
+    } else if (event.key === 'Enter' && activeNameSuggestion >= 0) {
+      event.preventDefault();
+      chooseNameSuggestion(nameSuggestions[activeNameSuggestion]);
+    } else if (event.key === 'Escape') {
+      setShowNameSuggestions(false);
+      setActiveNameSuggestion(-1);
+    }
+  };
+
+  const handleCodigoBaseChange = (value: string | number | null) => {
+    const id = String(value ?? '');
+    const base = codigosBase.find((item) => String(item.id) === id);
+    setCodigoBaseId(id);
+    setFormData((current) => ({
+      ...current,
+      codigo: !base ? '' : nextProductCode(base.codigo, productos),
+    }));
+  };
+
+  const handleCodigoCorrelativoChange = (value: string) => {
+    if (!codigoBaseSeleccionado) return;
+    const digits = value.replace(/\D/g, '');
+    setFormData((current) => ({ ...current, codigo: `${codigoBaseSeleccionado.codigo}${digits}` }));
+  };
 
   const fetchProductos = () => {
     authFetch('/api/productos')
@@ -40,12 +160,7 @@ export default function Productos() {
   const fetchUnidades = () => {
     authFetch('/api/unidades')
       .then(res => res.json())
-      .then(data => {
-        setUnidades(data);
-        if (data.length > 0 && !formData.unidad_medida) {
-          setFormData(prev => ({ ...prev, unidad_medida: data[0].nombre }));
-        }
-      });
+      .then(data => setUnidades(data));
   };
 
   const fetchTiposExistencia = () => {
@@ -54,11 +169,41 @@ export default function Productos() {
       .then(data => setTiposExistencia(data));
   };
 
+  const fetchCodigosBase = async () => {
+    try {
+      const response = await authFetch('/api/codigos-producto');
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || 'No se pudieron cargar los prefijos de producto.');
+      if (!Array.isArray(data)) throw new Error('La respuesta de prefijos de producto no es válida.');
+      setCodigosBase(data.filter((base: any) => base.estado === true));
+    } catch (error) {
+      console.error('Error al cargar prefijos de producto:', error);
+      notify(error instanceof Error ? error.message : 'No se pudieron cargar los prefijos de producto.', 'error');
+    }
+  };
+
   useEffect(() => {
     fetchProductos();
     fetchUnidades();
     fetchTiposExistencia();
+    fetchCodigosBase();
   }, []);
+
+  useEffect(() => {
+    if (editingId || unidades.length === 0) return;
+    const unitName = defaultProductUnit(unidades);
+    setFormData((current) => current.unidad_medida === unitName
+      ? current
+      : { ...current, unidad_medida: unitName });
+  }, [editingId, unidades]);
+
+  useEffect(() => {
+    if (editingId || !codigoBaseSeleccionado) return;
+    setFormData((current) => ({
+      ...current,
+      codigo: nextProductCode(codigoBaseSeleccionado.codigo, productos),
+    }));
+  }, [codigoBaseId, codigoBaseSeleccionado, editingId, productos]);
 
   const handleDownloadTemplate = () => {
     const wsData = [
@@ -91,21 +236,42 @@ export default function Productos() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editingId && !codigoBaseSeleccionado) {
+      notify('Selecciona un prefijo para el código del producto.', 'error');
+      return;
+    }
+    if (!editingId && codigoBaseSeleccionado?.es_activo && !/^\d+$/.test(codigoCorrelativo)) {
+      notify('Ingresa solo números en el correlativo del activo.', 'error');
+      return;
+    }
     try {
       const url = editingId ? `/api/productos/${editingId}` : '/api/productos';
       const method = editingId ? 'PUT' : 'POST';
+      const payload = editingId
+        ? formData
+        : {
+            ...formData,
+            codigo_base_id: Number(codigoBaseId),
+            codigo_correlativo: codigoBaseSeleccionado?.es_activo ? codigoCorrelativo : undefined,
+          };
       
       const res = await authFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify(payload)
       });
       
-      if (!res.ok) throw new Error('Error al guardar');
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Error al guardar');
+      }
       
       setShowModal(false);
       setEditingId(null);
-      setFormData({ codigo: '', nombre: '', unidad_medida: unidades.length > 0 ? unidades[0].nombre : 'UNIDAD', tipo_mercaderia: 'MERCADERIA', codigo_existencia_sunat: '01', stock_minimo: '0' });
+      setCodigoBaseId('');
+      setShowNameSuggestions(false);
+      setActiveNameSuggestion(-1);
+      setFormData({ codigo: '', nombre: '', unidad_medida: defaultProductUnit(unidades), tipo_mercaderia: 'MERCADERIA', codigo_existencia_sunat: '01', stock_actual: '0' });
       fetchProductos();
     } catch (error) {
       console.error(error);
@@ -115,13 +281,14 @@ export default function Productos() {
 
   const handleEdit = (prod: any) => {
     setEditingId(prod.id);
+    setCodigoBaseId('');
     setFormData({
       codigo: prod.codigo,
       nombre: prod.nombre,
       unidad_medida: prod.unidad_medida,
       tipo_mercaderia: prod.tipo_mercaderia,
       codigo_existencia_sunat: prod.codigo_existencia_sunat || '01',
-      stock_minimo: prod.stock_minimo?.toString() || '0'
+      stock_actual: prod.stock_actual?.toString() || '0'
     });
     setShowModal(true);
   };
@@ -141,28 +308,6 @@ export default function Productos() {
       fetchProductos();
     } catch (error: any) {
       notify(error.message || 'Error al eliminar', 'error');
-    }
-  };
-
-  const handleAddUnidad = async (nombre: string) => {
-    await fetch('/api/unidades', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre })
-    });
-    fetchUnidades();
-  };
-
-  const handleDeleteUnidad = async (id: number) => {
-    try {
-      const res = await authFetch(`/api/unidades/${id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        notify('No se puede eliminar la unidad. Puede estar asociada a algún producto.', 'error');
-      } else {
-        fetchUnidades();
-      }
-    } catch (error) {
-      console.error(error);
     }
   };
 
@@ -195,7 +340,10 @@ export default function Productos() {
   const resetForm = () => {
     setShowModal(false);
     setEditingId(null);
-    setFormData({ codigo: '', nombre: '', unidad_medida: unidades.length > 0 ? unidades[0].nombre : 'UNIDAD', tipo_mercaderia: 'MERCADERIA', codigo_existencia_sunat: '01', stock_minimo: '0' });
+    setCodigoBaseId('');
+    setShowNameSuggestions(false);
+    setActiveNameSuggestion(-1);
+    setFormData({ codigo: '', nombre: '', unidad_medida: defaultProductUnit(unidades), tipo_mercaderia: 'MERCADERIA', codigo_existencia_sunat: '01', stock_actual: '0' });
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -340,7 +488,7 @@ export default function Productos() {
                       {prod.stock_actual}
                     </span>
                   </td>
-                  <td className="px-6 py-4 text-right">${prod.costo_promedio.toFixed(4)}</td>
+                  <td className="px-6 py-4 text-right">S/ {prod.costo_promedio.toFixed(4)}</td>
                   <td className="px-6 py-4 text-right">
                     {hasPermiso('productos', 'editar') && (
                       <button onClick={() => handleEdit(prod)} className="text-blue-600 hover:text-blue-800 mr-3" title="Editar">
@@ -368,94 +516,166 @@ export default function Productos() {
       </div>
 
       <Dialog open={showModal} onOpenChange={(open) => { if (!open) resetForm(); }}>
-          <DialogContent className="max-w-md">
+          <DialogContent className="max-w-xl">
             <DialogHeader>
               <DialogTitle>{editingId ? 'Editar Producto' : 'Nuevo Producto'}</DialogTitle>
               <DialogDescription className="sr-only">Formulario para crear o editar un producto.</DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Código</label>
-                <input 
-                  required type="text" 
-                  value={formData.codigo} onChange={e => setFormData({...formData, codigo: e.target.value})}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                />
+              <div className="flex min-w-0 items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <label htmlFor="producto-existencia-select" className="block text-sm font-medium text-gray-700 mb-1">Tipo Existencia</label>
+                  <Select
+                    value={formData.codigo_existencia_sunat}
+                    onValueChange={value => {
+                      const val = String(value ?? '');
+                      const tipoObj = tiposExistencia.find(t => t.codigo_sunat === val);
+                      setFormData({...formData, codigo_existencia_sunat: val, tipo_mercaderia: tipoObj ? tipoObj.nombre : 'MERCADERIA'});
+                    }}
+                    items={tiposExistencia.length > 0
+                      ? tiposExistencia.map(tipo => ({ value: tipo.codigo_sunat, label: `${tipo.codigo_sunat} - ${tipo.nombre}` }))
+                      : [{ value: '01', label: '01 - MERCADERIA' }]}
+                  >
+                    <SelectTrigger id="producto-existencia-select"><SelectValue placeholder="Seleccione tipo..." /></SelectTrigger>
+                    <SelectContent>
+                    {tiposExistencia.map(t => (
+                        <SelectItem key={t.id} value={t.codigo_sunat}>{t.codigo_sunat} - {t.nombre}</SelectItem>
+                    ))}
+                    {tiposExistencia.length === 0 && (
+                        <SelectItem value="01">01 - MERCADERIA</SelectItem>
+                    )}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTiposModal(true)}
+                  className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  title="Gestionar Tipos de Existencia"
+                >
+                  <Settings className="w-5 h-5" />
+                </button>
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
-                <input 
-                  required type="text" 
-                  value={formData.nombre} onChange={e => setFormData({...formData, nombre: e.target.value})}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="flex items-end space-x-2">
-                  <div className="flex-1">
-                    <label htmlFor="producto-unidad-select" className="block text-sm font-medium text-gray-700 mb-1">Unidad Medida</label>
+              {editingId ? (
+                <div>
+                  <label htmlFor="producto-codigo-input" className="block text-sm font-medium text-gray-700 mb-1">Código</label>
+                  <input
+                    id="producto-codigo-input"
+                    required
+                    type="text"
+                    value={formData.codigo}
+                    onChange={(event) => setFormData({ ...formData, codigo: event.target.value })}
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="producto-prefijo-select" className="block text-sm font-medium text-gray-700 mb-1">Prefijo del código</label>
                     <Select
-                      value={formData.unidad_medida}
-                      onValueChange={value => setFormData({ ...formData, unidad_medida: String(value ?? '') })}
-                      items={unidades.map(unidad => ({ value: unidad.nombre, label: unidad.nombre }))}
+                      value={codigoBaseId}
+                      onValueChange={handleCodigoBaseChange}
+                      items={codigosBase.map((base) => ({
+                        value: String(base.id),
+                        label: `${base.codigo} - ${base.nombre}`,
+                      }))}
                     >
-                      <SelectTrigger id="producto-unidad-select"><SelectValue placeholder="Seleccione unidad..." /></SelectTrigger>
+                      <SelectTrigger id="producto-prefijo-select"><SelectValue placeholder="Selecciona un prefijo..." /></SelectTrigger>
                       <SelectContent>
-                      {unidades.map(u => (
-                          <SelectItem key={u.id} value={u.nombre}>{u.nombre}</SelectItem>
-                      ))}
+                        {codigosBase.map((base) => (
+                          <SelectItem key={base.id} value={String(base.id)}>{base.codigo} - {base.nombre}</SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
-                  <button 
-                    type="button"
-                    onClick={() => setShowUnidadesModal(true)}
-                    className="inline-flex size-10 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                    title="Gestionar Unidades"
-                  >
-                    <Settings className="w-5 h-5" />
-                  </button>
-                </div>
-                <div className="flex items-end space-x-2">
-                  <div className="flex-1">
-                    <label htmlFor="producto-existencia-select" className="block text-sm font-medium text-gray-700 mb-1">Tipo Existencia</label>
-                    <Select
-                      value={formData.codigo_existencia_sunat}
-                      onValueChange={value => {
-                        const val = String(value ?? '');
-                        const tipoObj = tiposExistencia.find(t => t.codigo_sunat === val);
-                        setFormData({...formData, codigo_existencia_sunat: val, tipo_mercaderia: tipoObj ? tipoObj.nombre : 'MERCADERIA'});
-                      }}
-                      items={tiposExistencia.length > 0
-                        ? tiposExistencia.map(tipo => ({ value: tipo.codigo_sunat, label: `${tipo.codigo_sunat} - ${tipo.nombre}` }))
-                        : [{ value: '01', label: '01 - MERCADERIA' }]}
-                    >
-                      <SelectTrigger id="producto-existencia-select"><SelectValue placeholder="Seleccione tipo..." /></SelectTrigger>
-                      <SelectContent>
-                      {tiposExistencia.map(t => (
-                          <SelectItem key={t.id} value={t.codigo_sunat}>{t.codigo_sunat} - {t.nombre}</SelectItem>
-                      ))}
-                      {tiposExistencia.length === 0 && (
-                          <SelectItem value="01">01 - MERCADERIA</SelectItem>
-                      )}
-                      </SelectContent>
-                    </Select>
+                  <div>
+                    <label htmlFor="producto-codigo-input" className="block text-sm font-medium text-gray-700 mb-1">Código</label>
+                    {codigoBaseSeleccionado?.es_activo ? (
+                      <div className="flex">
+                        <span className="inline-flex items-center rounded-l-lg border border-r-0 border-gray-300 bg-gray-100 px-3 font-mono text-sm text-gray-600">
+                          {codigoBaseSeleccionado.codigo}
+                        </span>
+                        <input
+                          id="producto-codigo-input"
+                          required
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          aria-label="Correlativo numérico del código"
+                          placeholder="0000"
+                          value={codigoCorrelativo}
+                          onChange={(event) => handleCodigoCorrelativoChange(event.target.value)}
+                          className="min-w-0 flex-1 rounded-r-lg border border-gray-300 px-3 py-2 font-mono outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                        />
+                      </div>
+                    ) : (
+                      <input
+                        id="producto-codigo-input"
+                        type="text"
+                        readOnly
+                        value={formData.codigo}
+                        placeholder={codigoBaseSeleccionado ? 'Generando código...' : 'Selecciona un prefijo'}
+                        className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 font-mono text-gray-600 outline-none"
+                      />
+                    )}
                   </div>
-                  <button 
-                    type="button"
-                    onClick={() => setShowTiposModal(true)}
-                    className="inline-flex size-10 items-center justify-center rounded-lg border border-gray-300 text-gray-500 transition-colors hover:bg-gray-50 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                    title="Gestionar Tipos de Existencia"
-                  >
-                    <Settings className="w-5 h-5" />
-                  </button>
+                </div>
+              )}
+              <div>
+                <label htmlFor="producto-nombre-input" className="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
+                <div className="relative">
+                  <input
+                  id="producto-nombre-input"
+                  required type="text" 
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={showNameSuggestions && nameSuggestions.length > 0}
+                  aria-controls="producto-nombre-sugerencias"
+                  aria-activedescendant={activeNameSuggestion >= 0 ? `producto-nombre-sugerencia-${activeNameSuggestion}` : undefined}
+                  autoComplete="off"
+                  value={formData.nombre}
+                  onFocus={() => setShowNameSuggestions(true)}
+                  onBlur={() => { setShowNameSuggestions(false); setActiveNameSuggestion(-1); }}
+                  onKeyDown={handleNameKeyDown}
+                  onChange={e => {
+                    setFormData({ ...formData, nombre: e.target.value });
+                    setShowNameSuggestions(true);
+                    setActiveNameSuggestion(-1);
+                  }}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                  />
+                  {showNameSuggestions && nameSuggestions.length > 0 && (
+                    <div
+                      id="producto-nombre-sugerencias"
+                      role="listbox"
+                      aria-label="Sugerencias de nombres de productos"
+                      className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
+                    >
+                      {nameSuggestions.map((name, index) => (
+                        <button
+                          key={`${normalizeProductName(name)}-${index}`}
+                          id={`producto-nombre-sugerencia-${index}`}
+                          type="button"
+                          role="option"
+                          aria-selected={activeNameSuggestion === index}
+                          tabIndex={-1}
+                          onPointerDown={(event) => event.preventDefault()}
+                          onMouseEnter={() => setActiveNameSuggestion(index)}
+                          onClick={() => chooseNameSuggestion(name)}
+                          className={`block w-full px-3 py-2 text-left text-sm ${activeNameSuggestion === index ? 'bg-indigo-50 text-indigo-900' : 'text-gray-700 hover:bg-gray-50'}`}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Stock Mínimo (Alertas)</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Stock actual</label>
                 <input 
                   required type="number" min="0" step="0.01"
-                  value={formData.stock_minimo} onChange={e => setFormData({...formData, stock_minimo: e.target.value})}
+                  value={formData.stock_actual} onChange={e => setFormData({...formData, stock_actual: e.target.value})}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                 />
               </div>
@@ -478,22 +698,13 @@ export default function Productos() {
       </Dialog>
 
       <ManageOptionsModal
-        isOpen={showUnidadesModal}
-        onClose={() => setShowUnidadesModal(false)}
-        title="Gestionar Unidades de Medida"
-        items={unidades}
-        onAdd={handleAddUnidad}
-        onDelete={handleDeleteUnidad}
-        placeholder="Ej. MILLAR, PAQUETE..."
-      />
-
-      <ManageOptionsModal
         isOpen={showTiposModal}
         onClose={() => setShowTiposModal(false)}
         title="Gestionar Tipos de Existencia"
         items={tiposExistencia}
         onAdd={handleAddTipo}
         onDelete={handleDeleteTipo}
+        deleteDescription="El tipo se desactivará y dejará de aparecer en nuevos formularios. Se conservará para los registros existentes."
         codeLabel="Código SUNAT"
         placeholder="Ej. SUMINISTROS, REPUESTOS..."
       />

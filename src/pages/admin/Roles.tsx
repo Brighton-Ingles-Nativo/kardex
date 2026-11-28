@@ -223,7 +223,7 @@ export default function RolesPage() {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-800">Roles y Permisos</h1>
-            <p className="text-sm text-gray-500">Administra los roles y sus permisos de acceso</p>
+            <p className="text-sm text-gray-500">Los roles y permisos se administran por empresa.</p>
           </div>
         </div>
       </div>
@@ -233,7 +233,7 @@ export default function RolesPage() {
         <div className="col-span-4">
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
             <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-              <h3 className="font-semibold text-gray-700 text-sm">Roles del Sistema</h3>
+              <h3 className="font-semibold text-gray-700 text-sm">Roles de la empresa activa</h3>
               {hasPermiso('roles', 'crear') && (
                 <button onClick={() => { setFormNombre(''); setFormDescripcion(''); setError(''); setShowCreateModal(true); }} className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Crear rol">
                   <Plus className="w-4 h-4" />

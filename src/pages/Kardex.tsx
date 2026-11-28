@@ -88,15 +88,15 @@ export default function Kardex() {
                     <td className={`px-4 py-3 border border-gray-200 text-right ${row.tipo_operacion === 'ENTRADA' ? 'text-blue-600' : 'text-red-600'}`}>
                       {row.cantidad}
                     </td>
-                    <td className="px-4 py-3 border border-gray-200 text-right">${row.costo_unitario.toFixed(4)}</td>
+                    <td className="px-4 py-3 border border-gray-200 text-right">S/ {row.costo_unitario.toFixed(4)}</td>
                     <td className={`px-4 py-3 border border-gray-200 text-right font-medium ${row.tipo_operacion === 'ENTRADA' ? 'text-blue-600' : 'text-red-600'}`}>
-                      ${row.costo_total.toFixed(2)}
+                      S/ {row.costo_total.toFixed(2)}
                     </td>
 
                     {/* Saldos */}
                     <td className="px-4 py-3 border border-gray-200 text-right font-bold bg-gray-50/50">{row.saldo_cantidad}</td>
-                    <td className="px-4 py-3 border border-gray-200 text-right bg-gray-50/50">${row.saldo_costo_unitario.toFixed(4)}</td>
-                    <td className="px-4 py-3 border border-gray-200 text-right font-bold bg-gray-50/50">${row.saldo_costo_total.toFixed(2)}</td>
+                    <td className="px-4 py-3 border border-gray-200 text-right bg-gray-50/50">S/ {row.saldo_costo_unitario.toFixed(4)}</td>
+                    <td className="px-4 py-3 border border-gray-200 text-right font-bold bg-gray-50/50">S/ {row.saldo_costo_total.toFixed(2)}</td>
                   </tr>
                 ))}
                 {kardexData.length === 0 && (

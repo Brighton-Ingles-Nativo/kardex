@@ -2,6 +2,15 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { type Request, type Response, type NextFunction } from 'express';
 import { prisma } from '../prisma.js';
 
+declare global {
+  namespace Express {
+    interface Request {
+      empresaId?: number;
+      empresa?: { id: number; codigo: string; nombre: string };
+    }
+  }
+}
+
 export const SESSION_COOKIE_NAME = 'kardex_session';
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_TOUCH_INTERVAL_MS = 15 * 60 * 1000;
@@ -14,7 +23,10 @@ export interface AuthRequest extends Request {
     email: string;
     nombre: string;
     permisos: string[];
+    roles?: { id: number; nombre: string }[];
   };
+  empresaId?: number;
+  empresa?: { id: number; codigo: string; nombre: string };
   sesion?: {
     id: number;
     tokenHash: string;
@@ -98,25 +110,6 @@ export function hasValidCsrfToken(req: Request, expectedToken: string | null | u
   return expectedBuffer.length === headerBuffer.length && timingSafeEqual(expectedBuffer, headerBuffer);
 }
 
-export async function loadUserPermisos(usuarioId: number): Promise<string[]> {
-  const roles = await prisma.usuarioRol.findMany({
-    where: { usuarioId },
-    select: {
-      rol: {
-        select: {
-          rolPermisos: {
-            select: { permiso: { select: { modulo: true, accion: true } } },
-          },
-        },
-      },
-    },
-  });
-
-  return [...new Set(roles.flatMap(({ rol }) =>
-    rol.rolPermisos.map(({ permiso }) => `${permiso.modulo}:${permiso.accion}`),
-  ))];
-}
-
 export const verifySession = async (req: AuthRequest, res: Response, next: NextFunction) => {
   const credential = getSessionCredential(req);
   if (!credential) return res.status(401).json({ error: 'Sesión requerida' });
@@ -159,7 +152,8 @@ export const verifySession = async (req: AuthRequest, res: Response, next: NextF
       id: session.usuario.id,
       email: session.usuario.email,
       nombre: session.usuario.nombre,
-      permisos: await loadUserPermisos(session.usuario.id),
+      permisos: [],
+      roles: [],
     };
     req.sesion = {
       id: session.id,
@@ -171,5 +165,53 @@ export const verifySession = async (req: AuthRequest, res: Response, next: NextF
   } catch (error: unknown) {
     console.error('Session authentication error:', error);
     return res.status(500).json({ error: 'Error interno del servidor' });
+  }
+};
+
+export const requireEmpresa = async (req: AuthRequest, res: Response, next: NextFunction) => {
+  if (!req.usuario) return res.status(401).json({ error: 'Sesión requerida' });
+
+  const fileRequest = req.originalUrl.split('?')[0].startsWith('/api/archivos/');
+  const queryEmpresaId = req.query.empresaId;
+  const rawEmpresaId = req.header('x-empresa-id')
+    ?? (fileRequest && typeof queryEmpresaId === 'string' ? queryEmpresaId : undefined);
+  const empresaId = rawEmpresaId && /^\d+$/.test(rawEmpresaId) ? Number(rawEmpresaId) : NaN;
+  if (!Number.isSafeInteger(empresaId) || empresaId <= 0) {
+    return res.status(400).json({ error: 'Empresa activa requerida', code: 'EMPRESA_REQUIRED' });
+  }
+
+  try {
+    const membership = await prisma.usuarioEmpresa.findUnique({
+      where: { usuarioId_empresaId: { usuarioId: req.usuario.id, empresaId } },
+      include: {
+        empresa: { select: { id: true, codigo: true, nombre: true, activo: true } },
+        roles: {
+          include: {
+            rol: {
+              include: {
+                rolPermisos: { include: { permiso: { select: { modulo: true, accion: true } } } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!membership?.activo || !membership.empresa.activo) {
+      return res.status(403).json({ error: 'No tiene acceso a la empresa seleccionada', code: 'EMPRESA_FORBIDDEN' });
+    }
+
+    const roles = membership.roles.map(({ rol }) => ({ id: rol.id, nombre: rol.nombre }));
+    const permisos = [...new Set(membership.roles.flatMap(({ rol }) =>
+      rol.rolPermisos.map(({ permiso }) => `${permiso.modulo}:${permiso.accion}`),
+    ))];
+    req.empresaId = empresaId;
+    req.empresa = membership.empresa;
+    req.usuario.permisos = permisos;
+    req.usuario.roles = roles;
+    return next();
+  } catch (error) {
+    console.error('Company membership lookup error:', error);
+    return res.status(500).json({ error: 'No se pudo validar el acceso a la empresa' });
   }
 };

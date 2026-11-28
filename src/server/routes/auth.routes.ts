@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
-import bcrypt from 'bcrypt';
+import bcrypt from 'bcryptjs';
 import { prisma } from '../prisma.js';
-import { toApiShape } from '../orm-utils.js';
+import { isUniqueConstraintError, toApiShape } from '../orm-utils.js';
 import {
   type AuthRequest,
   clearAuthCookies,
@@ -10,7 +10,6 @@ import {
   getSessionCredential,
   hashSessionToken,
   hasValidCsrfToken,
-  loadUserPermisos,
   SESSION_TTL_MS,
   setSessionCookie,
   verifySession,
@@ -20,6 +19,47 @@ const router = Router();
 const loginAttempts = new Map<string, { count: number; lastAttempt: number }>();
 const MAX_ATTEMPTS = 5;
 const BLOCK_DURATION = 15 * 60 * 1000;
+
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+$/.test(value);
+}
+
+async function getCompanyAccess(usuarioId: number) {
+  const memberships = await prisma.usuarioEmpresa.findMany({
+    where: { usuarioId, activo: true, empresa: { activo: true } },
+    include: {
+      empresa: { select: { id: true, codigo: true, nombre: true } },
+      roles: {
+        include: {
+          rol: {
+            include: {
+              rolPermisos: { include: { permiso: { select: { modulo: true, accion: true } } } },
+            },
+          },
+        },
+      },
+    },
+    orderBy: { empresaId: 'asc' },
+  });
+
+  return memberships.map(({ empresa, roles }) => ({
+    ...empresa,
+    roles: roles.map(({ rol }) => ({ id: rol.id, nombre: rol.nombre, descripcion: rol.descripcion })),
+    permisos: [...new Set(roles.flatMap(({ rol }) =>
+      rol.rolPermisos.map(({ permiso }) => `${permiso.modulo}:${permiso.accion}`),
+    ))],
+  }));
+}
+
+function userCompanyState(companies: Awaited<ReturnType<typeof getCompanyAccess>>, requestedEmpresaId?: number) {
+  const active = companies.find(({ id }) => id === requestedEmpresaId) ?? companies[0];
+  return {
+    empresas: companies,
+    empresaActivaId: active?.id ?? null,
+    roles: active?.roles ?? [],
+    permisos: active?.permisos ?? [],
+  };
+}
 
 function checkRateLimit(ip: string): boolean {
   const now = Date.now();
@@ -77,13 +117,10 @@ async function login(req: Request, res: Response, transport: 'cookie' | 'bearer'
     const tokenHash = hashSessionToken(sessionToken);
     const csrfToken = transport === 'cookie' ? createCsrfToken() : null;
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-    const [roles, permisos] = await Promise.all([
-      prisma.usuarioRol.findMany({
-        where: { usuarioId: usuario.id },
-        select: { rol: { select: { id: true, nombre: true } } },
-      }),
-      loadUserPermisos(usuario.id),
-    ]);
+    const empresas = await getCompanyAccess(usuario.id);
+    if (empresas.length === 0) {
+      return res.status(403).json({ error: 'Tu usuario no tiene acceso a ninguna empresa activa.' });
+    }
 
     await prisma.$transaction([
       prisma.userSession.create({
@@ -97,8 +134,7 @@ async function login(req: Request, res: Response, transport: 'cookie' | 'bearer'
       id: usuario.id,
       nombre: usuario.nombre,
       email: usuario.email,
-      roles: roles.map(({ rol }) => rol),
-      permisos,
+      ...userCompanyState(empresas),
     };
 
     if (transport === 'cookie') {
@@ -166,10 +202,22 @@ router.get('/me', verifySession, async (req: AuthRequest, res: Response) => {
         activo: true,
         creadoEn: true,
         ultimoLogin: true,
-        usuarioRoles: { select: { rol: { select: { id: true, nombre: true, descripcion: true } } } },
       },
     });
     if (!usuario) return res.status(404).json({ error: 'Usuario no encontrado' });
+
+    const empresas = await getCompanyAccess(usuario.id);
+    if (empresas.length === 0) {
+      if (req.sesion) {
+        await prisma.userSession.deleteMany({ where: { id: req.sesion.id } });
+        if (req.sesion.transport === 'cookie') clearAuthCookies(res);
+      }
+      return res.status(403).json({
+        error: 'Tu usuario no tiene acceso a ninguna empresa activa.',
+        code: 'NO_EMPRESA_ACCESS',
+      });
+    }
+    const requestedEmpresaId = Number(req.header('x-empresa-id'));
 
     return res.json(toApiShape({
       id: usuario.id,
@@ -178,11 +226,72 @@ router.get('/me', verifySession, async (req: AuthRequest, res: Response) => {
       activo: usuario.activo,
       creadoEn: usuario.creadoEn,
       ultimoLogin: usuario.ultimoLogin,
-      roles: usuario.usuarioRoles.map(({ rol }) => rol),
-      permisos: req.usuario!.permisos,
+      ...userCompanyState(empresas, Number.isSafeInteger(requestedEmpresaId) ? requestedEmpresaId : undefined),
     }));
   } catch (error) {
     return res.status(500).json({ error: String(error) });
+  }
+});
+
+router.patch('/me', verifySession, async (req: AuthRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim() : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+
+  if (!nombre || !email) {
+    return res.status(400).json({ error: 'Nombre y correo electrónico son requeridos' });
+  }
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: 'Ingresa un correo electrónico válido' });
+  }
+
+  try {
+    const usuario = await prisma.usuario.update({
+      where: { id: req.usuario!.id },
+      data: { nombre, email },
+      select: { id: true, nombre: true, email: true, creadoEn: true, ultimoLogin: true },
+    });
+    return res.json(toApiShape(usuario));
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return res.status(409).json({ error: 'Ese correo electrónico ya está registrado' });
+    }
+    return res.status(500).json({ error: 'No se pudo actualizar el perfil' });
+  }
+});
+
+router.put('/me/password', verifySession, async (req: AuthRequest, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const currentPassword = req.body?.currentPassword;
+  const newPassword = req.body?.newPassword;
+
+  if (typeof currentPassword !== 'string' || !currentPassword) {
+    return res.status(400).json({ error: 'Ingresa tu contraseña actual' });
+  }
+  if (typeof newPassword !== 'string' || newPassword.length < 6) {
+    return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 6 caracteres' });
+  }
+  if (!req.sesion) return res.status(401).json({ error: 'Sesión requerida' });
+
+  try {
+    const usuario = await prisma.usuario.findUnique({
+      where: { id: req.usuario!.id },
+      select: { passwordHash: true },
+    });
+    if (!usuario) return res.status(404).json({ error: 'Usuario no encontrado' });
+    if (!(await bcrypt.compare(currentPassword, usuario.passwordHash))) {
+      return res.status(400).json({ error: 'La contraseña actual no es correcta' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await prisma.$transaction([
+      prisma.usuario.update({ where: { id: req.usuario!.id }, data: { passwordHash } }),
+      prisma.userSession.deleteMany({ where: { usuarioId: req.usuario!.id, id: { not: req.sesion.id } } }),
+      prisma.refreshToken.deleteMany({ where: { usuarioId: req.usuario!.id } }),
+    ]);
+    return res.json({ success: true });
+  } catch (error) {
+    return res.status(500).json({ error: 'No se pudo actualizar la contraseña' });
   }
 });
 

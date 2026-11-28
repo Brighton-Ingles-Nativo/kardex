@@ -2,9 +2,10 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRightLeft,
+  Building2,
   Check,
   ChevronsUpDown,
-  DollarSign,
+  Coins,
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
@@ -49,17 +50,12 @@ type NavItem = {
   canView?: (hasPermiso: (modulo: string, accion: string) => boolean) => boolean;
 };
 
-const workspaces = [
-  {
-    id: 'kardex',
-    name: 'Palma del Río',
-    description: 'Kardex · Inventario',
-  },
-];
-
 function TeamSwitcher() {
   const { isMobile } = useSidebar();
-  const [activeWorkspace, setActiveWorkspace] = React.useState(workspaces[0]);
+  const { usuario, cambiarEmpresa } = useAuth();
+  const companies = usuario?.empresas ?? [];
+  const activeWorkspace = companies.find(({ id }) => id === usuario?.empresaActivaId) ?? companies[0];
+  if (!activeWorkspace) return null;
 
   return (
     <DropdownMenu>
@@ -67,7 +63,7 @@ function TeamSwitcher() {
         render={
           <SidebarMenuButton
             size="lg"
-            aria-label={`Cambiar equipo. Actual: ${activeWorkspace.name}, ${activeWorkspace.description}`}
+            aria-label={`Cambiar empresa. Actual: ${activeWorkspace.nombre}`}
             className="h-14 gap-3 rounded-lg pr-2 aria-expanded:bg-sidebar-accent max-md:pr-10"
           />
         }
@@ -76,25 +72,25 @@ function TeamSwitcher() {
           <Package className="size-[18px]" aria-hidden="true" />
         </span>
         <span className="grid min-w-0 flex-1 text-left group-data-[collapsible=icon]/sidebar:hidden">
-          <span className="truncate text-sm font-semibold leading-5">{activeWorkspace.name}</span>
-          <span className="truncate text-xs leading-4 text-gray-500">{activeWorkspace.description}</span>
+          <span className="truncate text-sm font-semibold leading-5">{activeWorkspace.nombre}</span>
+          <span className="truncate text-xs leading-4 text-gray-500">Kardex · Inventario</span>
         </span>
         <ChevronsUpDown className="ml-auto size-4 shrink-0 text-gray-500 group-data-[collapsible=icon]/sidebar:hidden" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-64" align="start" side={isMobile ? 'bottom' : 'right'} sideOffset={4}>
-        <DropdownMenuLabel>Equipos</DropdownMenuLabel>
-        {workspaces.map(workspace => (
+        <DropdownMenuLabel>Empresas</DropdownMenuLabel>
+        {companies.map(workspace => (
           <DropdownMenuItem
             key={workspace.id}
-            onClick={() => setActiveWorkspace(workspace)}
+            onClick={() => cambiarEmpresa(workspace.id)}
             className="min-h-12"
           >
             <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-indigo-600 text-white">
               <Package className="size-4" aria-hidden="true" />
             </span>
             <span className="grid min-w-0 flex-1">
-              <span className="truncate font-medium">{workspace.name}</span>
-              <span className="truncate text-xs text-gray-500">{workspace.description}</span>
+              <span className="truncate font-medium">{workspace.nombre}</span>
+              <span className="truncate text-xs text-gray-500">Kardex · Inventario</span>
             </span>
             {workspace.id === activeWorkspace.id && <Check className="size-4 text-indigo-600" aria-hidden="true" />}
           </DropdownMenuItem>
@@ -144,6 +140,11 @@ function UserMenu() {
           </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem render={<Link to="/perfil" />}>
+          <User aria-hidden="true" />
+          Mi perfil
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void logout()} className="text-red-600 data-highlighted:text-red-700">
           <LogOut aria-hidden="true" />
           Cerrar sesión
@@ -162,9 +163,10 @@ export default function AppSidebar() {
     { to: '/terceros', icon: Users, label: 'Directorio', modulo: 'terceros' },
     { to: '/movimientos', icon: ArrowRightLeft, label: 'Movimientos', modulo: 'movimientos' },
     { to: '/kardex', icon: FileSpreadsheet, label: 'Kardex', modulo: 'kardex' },
-    { to: '/centros-costo', icon: DollarSign, label: 'Centro de Costo', modulo: 'centros_costo' },
+    { to: '/centros-costo', icon: Coins, label: 'Centro de Costo', modulo: 'centros_costo' },
   ];
   const adminItems: NavItem[] = [
+    { to: '/admin/empresas', icon: Building2, label: 'Empresas', modulo: 'empresas' },
     { to: '/admin/usuarios', icon: User, label: 'Usuarios', modulo: 'usuarios' },
     { to: '/admin/roles', icon: Shield, label: 'Roles y Permisos', modulo: 'roles' },
     { to: '/configuracion', icon: Settings, label: 'Configuración', canView: canAccessConfiguration },
