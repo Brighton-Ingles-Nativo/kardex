@@ -198,6 +198,11 @@ export default function Productos() {
   }, [editingId, unidades]);
 
   useEffect(() => {
+    if (editingId || codigoBaseId || codigosBase.length === 0) return;
+    setCodigoBaseId(String(codigosBase[0].id));
+  }, [codigoBaseId, codigosBase, editingId]);
+
+  useEffect(() => {
     if (editingId || !codigoBaseSeleccionado) return;
     setFormData((current) => ({
       ...current,
@@ -533,16 +538,16 @@ export default function Productos() {
                       setFormData({...formData, codigo_existencia_sunat: val, tipo_mercaderia: tipoObj ? tipoObj.nombre : 'MERCADERIA'});
                     }}
                     items={tiposExistencia.length > 0
-                      ? tiposExistencia.map(tipo => ({ value: tipo.codigo_sunat, label: `${tipo.codigo_sunat} - ${tipo.nombre}` }))
-                      : [{ value: '01', label: '01 - MERCADERIA' }]}
+                      ? tiposExistencia.map(tipo => ({ value: tipo.codigo_sunat, label: tipo.nombre }))
+                      : [{ value: '01', label: 'MERCADERIA' }]}
                   >
                     <SelectTrigger id="producto-existencia-select"><SelectValue placeholder="Seleccione tipo..." /></SelectTrigger>
                     <SelectContent>
                     {tiposExistencia.map(t => (
-                        <SelectItem key={t.id} value={t.codigo_sunat}>{t.codigo_sunat} - {t.nombre}</SelectItem>
+                        <SelectItem key={t.id} value={t.codigo_sunat}>{t.nombre}</SelectItem>
                     ))}
                     {tiposExistencia.length === 0 && (
-                        <SelectItem value="01">01 - MERCADERIA</SelectItem>
+                        <SelectItem value="01">MERCADERIA</SelectItem>
                     )}
                     </SelectContent>
                   </Select>
@@ -672,7 +677,7 @@ export default function Productos() {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Stock actual</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Stock</label>
                 <input 
                   required type="number" min="0" step="0.01"
                   value={formData.stock_actual} onChange={e => setFormData({...formData, stock_actual: e.target.value})}

@@ -20,8 +20,7 @@ RUN DATABASE_URL="postgresql://build:build@localhost:5432/build" npm run db:gene
 FROM node:22-bookworm-slim AS runtime
 
 ENV NODE_ENV=production \
-    HOST=0.0.0.0 \
-    PORT=3001
+    HOST=0.0.0.0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openssl \

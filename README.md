@@ -15,12 +15,11 @@ View your app in AI Studio: https://ai.studio/apps/728b75c0-be18-44cd-af77-78300
 
 1. Install dependencies:
    `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
+2. Run the app:
    `npm run dev`
 
 ## PostgreSQL y Prisma
 
-Configura `DATABASE_URL` en `.env` y consulta [PRISMA.md](PRISMA.md) para validar el modelo, generar el cliente, crear una base nueva, cargar registros de muestra o restaurar `bakup12nov.sql`.
+Configura `DATABASE_URL` en `.env` y consulta [PRISMA.md](PRISMA.md) para validar el modelo, generar el cliente, crear una base nueva, cargar con Prisma los registros de `bakup12nov.sql` o restaurar ese respaldo directamente.
 
 codex resume 01a1d15f-b54f-72d0-a044-33b422bd07a0
