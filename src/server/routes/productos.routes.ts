@@ -5,18 +5,23 @@ import { isUniqueConstraintError, parseId, toApiShape } from '../orm-utils.js';
 
 const router = Router();
 
-async function nextProductCode(empresaId: number, prefix: string): Promise<string> {
-  const products = await prisma.producto.findMany({
-    where: { empresaId, codigo: { startsWith: prefix } },
-    select: { codigo: true },
-  });
-  const suffixes = products
-    .map(({ codigo }) => codigo.slice(prefix.length))
+function nextProductCodeFromCodes(prefix: string, codes: string[]): string {
+  const suffixes = codes
+    .filter((codigo) => codigo.startsWith(prefix))
+    .map((codigo) => codigo.slice(prefix.length))
     .filter((suffix) => /^\d+$/.test(suffix))
     .filter((suffix) => Number.isSafeInteger(Number(suffix)));
   const highestNumber = suffixes.reduce((highest, suffix) => Math.max(highest, Number(suffix)), -1);
   const width = Math.max(4, ...suffixes.map((suffix) => suffix.length));
   return `${prefix}${String(highestNumber + 1).padStart(width, '0')}`;
+}
+
+async function nextProductCode(empresaId: number, prefix: string): Promise<string> {
+  const products = await prisma.producto.findMany({
+    where: { empresaId, codigo: { startsWith: prefix } },
+    select: { codigo: true },
+  });
+  return nextProductCodeFromCodes(prefix, products.map(({ codigo }) => codigo));
 }
 
 async function defaultProductUnit(empresaId: number): Promise<string> {
@@ -243,39 +248,105 @@ router.post('/productos', checkPermiso('productos', 'crear'), async (req, res) =
   }
 });
 router.post('/productos/bulk', checkPermiso('productos', 'crear'), async (req, res) => {
-  const { productos } = req.body;
-  if (!Array.isArray(productos)) return res.status(400).json({ error: 'La data enviada no es un array' });
+  const productos = req.body?.productos;
+  if (!Array.isArray(productos) || productos.length === 0) {
+    return res.status(400).json({ error: 'No hay productos para importar.' });
+  }
+
   try {
-    let count = 0;
-    await prisma.$transaction(async (tx) => {
-      for (const item of productos) {
-        const { codigo, nombre, unidad_medida = 'UNIDAD', tipo_mercaderia = 'MERCADERIA', stock_minimo = 0, codigo_existencia_sunat = '01' } = item;
-        if (!codigo || !nombre) continue;
-        const unit = String(unidad_medida).toUpperCase().trim();
-        const empresaId = req.empresaId!;
-        await tx.unidadMedida.upsert({
-          where: { empresaId_nombre: { empresaId, nombre: unit } },
-          create: { empresaId, nombre: unit },
-          update: {},
-        });
+    const empresaId = req.empresaId!;
+    const [basesCodigo, tiposExistencia, unidadMedida] = await Promise.all([
+      prisma.codigoProducto.findMany({ where: { empresaId, estado: true } }),
+      prisma.tipoExistencia.findMany({ where: { empresaId, activo: true } }),
+      defaultProductUnit(empresaId),
+    ]);
+    const filasValidadas: Array<{
+      baseCodigo: (typeof basesCodigo)[number];
+      tipoExistencia: (typeof tiposExistencia)[number];
+      nombre: string;
+      stockActual: number;
+      correlativo: string;
+    }> = [];
+
+    for (const [index, item] of productos.entries()) {
+      const fila = index + 1;
+      const codigoBaseId = parseId(String(item?.codigo_base_id ?? ''));
+      const baseCodigo = basesCodigo.find((base) => base.id === codigoBaseId);
+      if (!baseCodigo) {
+        return res.status(400).json({ error: `Fila ${fila}: selecciona un prefijo de código activo.` });
+      }
+
+      const codigoExistenciaSunat = String(item?.codigo_existencia_sunat ?? '').trim();
+      const tipoExistencia = tiposExistencia.find((tipo) => tipo.codigoSunat === codigoExistenciaSunat);
+      if (!tipoExistencia) {
+        return res.status(400).json({ error: `Fila ${fila}: selecciona un tipo de existencia activo.` });
+      }
+
+      const nombre = typeof item?.nombre === 'string' ? item.nombre.trim() : '';
+      if (!nombre) return res.status(400).json({ error: `Fila ${fila}: el nombre del producto es obligatorio.` });
+
+      const stockActual = Number(item?.stock_actual);
+      if (!Number.isFinite(stockActual) || stockActual < 0) {
+        return res.status(400).json({ error: `Fila ${fila}: el stock actual debe ser un número igual o mayor que cero.` });
+      }
+
+      const correlativo = String(item?.codigo_correlativo ?? '').trim();
+      if (baseCodigo.esActivo && !/^\d+$/.test(correlativo)) {
+        return res.status(400).json({ error: `Fila ${fila}: ingresa solo números en el correlativo del activo.` });
+      }
+
+      filasValidadas.push({ baseCodigo, tipoExistencia, nombre, stockActual, correlativo });
+    }
+
+    const resultado = await prisma.$transaction(async (tx) => {
+      const codigosExistentes = await tx.producto.findMany({
+        where: { empresaId },
+        select: { codigo: true },
+      });
+      const codigosReservados = new Set(codigosExistentes.map(({ codigo }) => codigo));
+      let creados = 0;
+      let actualizados = 0;
+
+      for (const fila of filasValidadas) {
+        const prefijo = fila.baseCodigo.codigo.trim().toUpperCase();
+        const codigo = fila.baseCodigo.esActivo
+          ? `${prefijo}${fila.correlativo}`
+          : nextProductCodeFromCodes(prefijo, [...codigosReservados]);
+        const yaExiste = codigosReservados.has(codigo);
+
         await tx.producto.upsert({
-          where: { empresaId_codigo: { empresaId, codigo: String(codigo).trim() } },
+          where: { empresaId_codigo: { empresaId, codigo } },
           create: {
             empresaId,
-            codigo: String(codigo).trim(), nombre: String(nombre).trim(), unidadMedida: unit,
-            tipoMercaderia: tipo_mercaderia, stockMinimo: Number(stock_minimo),
-            codigoExistenciaSunat: String(codigo_existencia_sunat),
+            codigo,
+            nombre: fila.nombre,
+            unidadMedida,
+            tipoMercaderia: fila.tipoExistencia.nombre,
+            stockActual: fila.stockActual,
+            codigoExistenciaSunat: fila.tipoExistencia.codigoSunat,
           },
           update: {
-            nombre: String(nombre).trim(), unidadMedida: unit, tipoMercaderia: tipo_mercaderia,
-            stockMinimo: Number(stock_minimo), codigoExistenciaSunat: String(codigo_existencia_sunat),
+            nombre: fila.nombre,
+            unidadMedida,
+            tipoMercaderia: fila.tipoExistencia.nombre,
+            stockActual: fila.stockActual,
+            codigoExistenciaSunat: fila.tipoExistencia.codigoSunat,
           },
         });
-        count++;
+
+        codigosReservados.add(codigo);
+        if (yaExiste) actualizados++;
+        else creados++;
       }
+
+      return { creados, actualizados };
     });
-    return res.json({ success: true, count });
-  } catch (error) { return res.status(500).json({ error: String(error) }); }
+
+    return res.json({ success: true, count: resultado.creados + resultado.actualizados, ...resultado });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) return res.status(409).json({ error: 'No se pudo reservar un código de producto. Revisa los correlativos e inténtalo nuevamente.' });
+    return res.status(500).json({ error: String(error) });
+  }
 });
 router.put('/productos/:id', checkPermiso('productos', 'editar'), async (req, res) => {
   const id = parseId(req.params.id);
