@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../prisma.js';
 import { checkPermiso } from '../middleware/checkPermiso.js';
 import { isUniqueConstraintError, parseId, toApiShape } from '../orm-utils.js';
+import { lookupService } from '../ruc-search.js';
 
 const router = Router();
 
@@ -23,6 +24,65 @@ router.delete('/tipos-tercero/:id', checkPermiso('terceros', 'eliminar'), async 
   if (!id) return res.status(400).json({ error: 'ID inválido' });
   try { await prisma.tipoTercero.deleteMany({ where: { id, empresaId: req.empresaId! } }); return res.json({ success: true }); }
   catch { return res.status(500).json({ error: 'No se puede eliminar el tipo. Puede estar en uso.' }); }
+});
+
+router.get('/terceros/buscar-ruc/:ruc', checkPermiso('terceros', 'ver'), async (req, res) => {
+  const ruc = String(req.params.ruc ?? '').replace(/\D/g, '');
+  if (!/^\d{11}$/.test(ruc)) return res.status(400).json({ error: 'El RUC debe contener 11 dígitos.' });
+
+  try {
+    const company = await lookupService.getRuc(ruc);
+    return res.json({
+      documento_identidad: company.ruc,
+      razon_social: company.razonSocial,
+      direccion: company.direccion,
+      nombre_comercial: company.nombreComercial,
+      tipo: company.tipo,
+      estado: company.estado,
+      condicion: company.condicion,
+      departamento: company.departamento,
+      provincia: company.provincia,
+      distrito: company.distrito,
+    });
+  } catch (error) {
+    const lookupError = error as Error & { statusCode?: number; code?: string };
+    if (lookupError.statusCode === 404 || lookupError.code === 'RUC_NOT_FOUND') {
+      return res.status(404).json({ error: 'No se encontró información para ese RUC.' });
+    }
+    console.error('[Terceros] Falló la consulta de RUC:', lookupError.message || error);
+    return res.status(502).json({ error: 'No se pudo consultar el RUC en SUNAT. Intenta nuevamente.' });
+  }
+});
+
+router.get('/terceros/buscar-dni/:dni', checkPermiso('terceros', 'ver'), async (req, res) => {
+  const dni = String(req.params.dni ?? '').replace(/\D/g, '');
+  if (!/^\d{8}$/.test(dni)) return res.status(400).json({ error: 'El DNI debe contener 8 dígitos.' });
+
+  try {
+    const person = await lookupService.getDni(dni);
+    const nombreCompleto = [person.nombres, person.apellidoPaterno, person.apellidoMaterno]
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .join(' ');
+    if (!nombreCompleto) return res.status(404).json({ error: 'No se encontró información para ese DNI.' });
+    return res.json({
+      documento_identidad: person.dni || dni,
+      razon_social: nombreCompleto,
+      nombres: person.nombres,
+      apellido_paterno: person.apellidoPaterno,
+      apellido_materno: person.apellidoMaterno,
+      departamento: person.departamento,
+      provincia: person.provincia,
+      distrito: person.distrito,
+    });
+  } catch (error) {
+    const lookupError = error as Error & { statusCode?: number };
+    if (lookupError.statusCode === 404 || lookupError.message === 'DNI no encontrado') {
+      return res.status(404).json({ error: 'No se encontró información para ese DNI.' });
+    }
+    console.error('[Terceros] Falló la consulta de DNI:', lookupError.message || error);
+    return res.status(502).json({ error: 'No se pudo consultar el DNI. Intenta nuevamente.' });
+  }
 });
 
 

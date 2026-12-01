@@ -8,6 +8,27 @@ import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 
+function combinarDireccionConUbigeo(direccion: string, resultado: any): string {
+  const normalizar = (value: string) => value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const ubicacion = [...new Set(
+    [resultado.distrito, resultado.provincia, resultado.departamento]
+      .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+      .map((value: string) => value.trim())
+      .filter((value: string, index: number, values: string[]) =>
+        values.findIndex((item) => normalizar(item) === normalizar(value)) === index
+      )
+  )];
+  const direccionActual = direccion.trim();
+  if (!ubicacion.length) return direccionActual;
+  if (normalizar(direccionActual).includes(normalizar(ubicacion.join(' ')))) return direccionActual;
+  return [direccionActual, ubicacion.join(', ')].filter(Boolean).join(', ');
+}
+
 export default function Terceros() {
   const { hasPermiso } = useAuth();
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -16,6 +37,13 @@ export default function Terceros() {
   const [tiposTercero, setTiposTercero] = useState<any[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [showTiposModal, setShowTiposModal] = useState(false);
+  const [isLookingUpDocument, setIsLookingUpDocument] = useState(false);
+  const [documentLookupUbigeo, setDocumentLookupUbigeo] = useState<{
+    departamento?: string;
+    provincia?: string;
+    distrito?: string;
+  } | null>(null);
+  const documentLookupRef = useRef(0);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -158,6 +186,7 @@ export default function Terceros() {
 
   const handleEdit = (t: any) => {
     setEditingId(t.id);
+    setDocumentLookupUbigeo(null);
     setFormData({
       tipo_tercero: t.tipo_tercero,
       tipo_documento_sunat: t.tipo_documento_sunat || '6',
@@ -193,11 +222,17 @@ export default function Terceros() {
     try {
       const url = editingId ? `/api/terceros/${editingId}` : '/api/terceros';
       const method = editingId ? 'PUT' : 'POST';
+      const datosParaGuardar = {
+        ...formData,
+        direccion: documentLookupUbigeo
+          ? combinarDireccionConUbigeo(formData.direccion, documentLookupUbigeo)
+          : formData.direccion,
+      };
 
       const res = await authFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData)
+        body: JSON.stringify(datosParaGuardar)
       });
       if (!res.ok) throw new Error('Error al guardar');
       
@@ -212,6 +247,7 @@ export default function Terceros() {
   const resetForm = () => {
     setShowModal(false);
     setEditingId(null);
+    setDocumentLookupUbigeo(null);
     setFormData({ 
       tipo_tercero: tiposTercero.length > 0 ? tiposTercero[0].nombre : 'CLIENTE', 
       tipo_documento_sunat: '6', 
@@ -244,6 +280,64 @@ export default function Terceros() {
       console.error(error);
     }
   };
+
+  useEffect(() => {
+    const tipoDocumento = formData.tipo_documento_sunat;
+    const documento = formData.documento_identidad.replace(/\D/g, '');
+    const tipoConsulta = tipoDocumento === '6' ? 'ruc' : tipoDocumento === '1' ? 'dni' : null;
+    const longitud = tipoConsulta === 'ruc' ? 11 : 8;
+    setDocumentLookupUbigeo(null);
+    if (!tipoConsulta || documento.length !== longitud) {
+      setIsLookingUpDocument(false);
+      return;
+    }
+
+    setIsLookingUpDocument(true);
+    const requestId = ++documentLookupRef.current;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(async () => {
+      try {
+        const response = await authFetch(`/api/terceros/buscar-${tipoConsulta}/${documento}`, {
+          signal: controller.signal,
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || `No se pudo consultar el ${tipoConsulta.toUpperCase()}.`);
+        if (controller.signal.aborted) return;
+
+        const ubigeo = {
+          departamento: result.departamento,
+          provincia: result.provincia,
+          distrito: result.distrito,
+        };
+        setDocumentLookupUbigeo(ubigeo);
+        setFormData((current) => {
+          if (
+            current.tipo_documento_sunat !== tipoDocumento ||
+            current.documento_identidad.replace(/\D/g, '') !== documento
+          ) return current;
+          const direccionBase = current.direccion.trim();
+          return {
+            ...current,
+            documento_identidad: result.documento_identidad || documento,
+            razon_social: result.razon_social || current.razon_social,
+            direccion: combinarDireccionConUbigeo(direccionBase, result) || current.direccion,
+          };
+        });
+        notify('Datos encontrados. Revísalos antes de guardar.', 'success');
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          notify(error instanceof Error ? error.message : 'No se pudo consultar el documento.', 'error');
+        }
+      } finally {
+        if (documentLookupRef.current === requestId) setIsLookingUpDocument(false);
+      }
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [formData.tipo_documento_sunat, formData.documento_identidad, notify]);
 
   const filteredTerceros = terceros.filter(t => 
     t.razon_social.toLowerCase().includes(searchTerm.toLowerCase()) || 
@@ -428,11 +522,22 @@ export default function Terceros() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">Número de Documento</label>
-                  <input 
-                    required type="text" 
-                    value={formData.documento_identidad} onChange={e => setFormData({...formData, documento_identidad: e.target.value})}
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                  />
+                  <div>
+                    <input
+                      required
+                      type="text"
+                      inputMode={formData.tipo_documento_sunat === '6' || formData.tipo_documento_sunat === '1' ? 'numeric' : 'text'}
+                      maxLength={formData.tipo_documento_sunat === '6' ? 11 : formData.tipo_documento_sunat === '1' ? 8 : undefined}
+                      value={formData.documento_identidad}
+                      onChange={e => setFormData({...formData, documento_identidad: e.target.value})}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                    {isLookingUpDocument && (
+                      <p className="mt-1 text-xs text-gray-500" role="status" aria-live="polite">
+                        Consultando {formData.tipo_documento_sunat === '6' ? 'RUC' : 'DNI'}…
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
               <div>
@@ -447,7 +552,18 @@ export default function Terceros() {
                 <label className="block text-sm font-medium text-gray-700 mb-1">Dirección</label>
                 <input 
                   type="text" 
-                  value={formData.direccion} onChange={e => setFormData({...formData, direccion: e.target.value})}
+                  value={formData.direccion}
+                  onChange={e => setFormData({...formData, direccion: e.target.value})}
+                  onBlur={e => {
+                    const direccionIngresada = e.currentTarget.value;
+                    const ubigeo = documentLookupUbigeo;
+                    if (ubigeo) {
+                      setFormData(current => ({
+                        ...current,
+                        direccion: combinarDireccionConUbigeo(direccionIngresada, ubigeo),
+                      }));
+                    }
+                  }}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                 />
               </div>
@@ -476,9 +592,10 @@ export default function Terceros() {
                 </button>
                 <button 
                   type="submit"
-                  className="inline-flex min-h-10 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-medium text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
+                  disabled={isLookingUpDocument}
+                  className="inline-flex min-h-10 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-medium text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-60"
                 >
-                  Guardar
+                  {isLookingUpDocument ? 'Consultando…' : 'Guardar'}
                 </button>
               </DialogFooter>
             </form>
