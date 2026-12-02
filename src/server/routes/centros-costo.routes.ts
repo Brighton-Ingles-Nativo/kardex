@@ -50,9 +50,15 @@ router.get('/centros-costo/:id/movimientos', checkPermiso('centros_costo', 'ver'
   if (!centroCostoId) return res.status(400).json({ error: 'ID inválido' });
   try {
     const details = await prisma.movimientoDetalle.findMany({
-      where: { empresaId: req.empresaId!, cabecera: { is: { empresaId: req.empresaId!, centroCostoId, estado: { not: 'ANULADO' } } } },
+      where: {
+        empresaId: req.empresaId!,
+        OR: [
+          { centroCostoId, cabecera: { is: { empresaId: req.empresaId!, estado: { not: 'ANULADO' } } } },
+          { centroCostoId: null, cabecera: { is: { empresaId: req.empresaId!, centroCostoId, estado: { not: 'ANULADO' } } } },
+        ],
+      },
       include: {
-        cabecera: { include: { tercero: true, area: true, proyecto: true } },
+        cabecera: { include: { tercero: true, area: true, proyecto: true, centroCosto: true } },
         producto: true,
       },
       orderBy: { cabecera: { fecha: 'desc' } },
@@ -60,18 +66,20 @@ router.get('/centros-costo/:id/movimientos', checkPermiso('centros_costo', 'ver'
     const rows = details.flatMap((detail) => {
       const header = detail.cabecera;
       const product = detail.producto;
-      if (!header || !product) return [];
+      if (!header || (!product && !detail.productoNombre)) return [];
       return [{
         id: header.id, fecha: header.fecha, tipo_operacion: header.tipoOperacion,
         codigo_operacion_sunat: header.codigoOperacionSunat, numero_comprobante: header.numeroComprobante,
         serie_comprobante: header.serieComprobante, tipo_comprobante: header.tipoComprobante,
         estado: header.estado, moneda: header.moneda,
         tercero_nombre: header.tercero?.razonSocial ?? null, area_nombre: header.area?.nombre ?? null,
-        proyecto_nombre: header.proyecto?.nombre ?? null,
+        proyecto_nombre: detail.proyectoNombre ?? header.proyecto?.nombre ?? null,
+        centro_costo_nombre: detail.centroCostoNombre ?? header.centroCosto?.nombre ?? null,
         cantidad: detail.cantidad, precio_unitario: detail.precioUnitario,
         porcentaje_descuento: detail.porcentajeDescuento, porcentaje_impuesto: detail.porcentajeImpuesto,
         costo_unitario: detail.costoUnitario, costo_total: detail.costoTotal,
-        producto_codigo: product.codigo, producto_nombre: product.nombre,
+        producto_codigo: product?.codigo ?? null,
+        producto_nombre: detail.productoNombre ?? product?.nombre ?? null,
       }];
     });
     return res.json(rows);

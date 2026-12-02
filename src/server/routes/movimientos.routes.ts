@@ -52,7 +52,7 @@ router.get('/movimientos/detalles', checkPermiso('movimientos', 'ver'), async (r
     });
     const rows = records.flatMap((header) => header.detalles.flatMap((detail) => {
       const product = detail.producto;
-      if (!product) return [];
+      if (!product && !detail.productoNombre) return [];
       return [{
         id: header.id, fecha: header.fecha, tipo_operacion: header.tipoOperacion,
         codigo_operacion_sunat: header.codigoOperacionSunat, numero_comprobante: header.numeroComprobante,
@@ -60,12 +60,14 @@ router.get('/movimientos/detalles', checkPermiso('movimientos', 'ver'), async (r
         estado: header.estado, moneda: header.moneda, tipo_cambio: header.tipoCambio,
         observaciones: header.observaciones, tercero_nombre: header.tercero?.razonSocial ?? null,
         tercero_documento: header.tercero?.documentoIdentidad ?? null,
-        area_nombre: header.area?.nombre ?? null, proyecto_nombre: header.proyecto?.nombre ?? null,
-        centro_costo_nombre: header.centroCosto?.nombre ?? null,
+        area_nombre: header.area?.nombre ?? null,
+        proyecto_nombre: detail.proyectoNombre ?? header.proyecto?.nombre ?? null,
+        centro_costo_nombre: detail.centroCostoNombre ?? header.centroCosto?.nombre ?? null,
         cantidad: detail.cantidad, precio_unitario: detail.precioUnitario,
         porcentaje_descuento: detail.porcentajeDescuento, porcentaje_impuesto: detail.porcentajeImpuesto,
         costo_unitario: detail.costoUnitario, costo_total: detail.costoTotal,
-        producto_codigo: product.codigo, producto_nombre: product.nombre,
+        producto_codigo: product?.codigo ?? null,
+        producto_nombre: detail.productoNombre ?? product?.nombre ?? null,
       }];
     }));
     return res.json(rows);
@@ -98,6 +100,12 @@ router.post('/movimientos', checkPermiso('movimientos', 'crear'), async (req: an
         const productoId = Number(item.producto_id);
         const product = await tx.producto.findUnique({ where: { empresaId_id: { empresaId, id: productoId } } });
         if (!product) throw new Error(`Producto ${item.producto_id} no encontrado`);
+        const centroCostoId = nullableId(item.centro_costo_id);
+        const proyectoId = nullableId(item.proyecto_id);
+        const centroCosto = centroCostoId === null ? null : await tx.centroCosto.findUnique({ where: { empresaId_id: { empresaId, id: centroCostoId } } });
+        const proyecto = proyectoId === null ? null : await tx.proyecto.findUnique({ where: { empresaId_id: { empresaId, id: proyectoId } } });
+        if (centroCostoId !== null && !centroCosto) throw new Error(`Centro de costo ${centroCostoId} no encontrado`);
+        if (proyectoId !== null && !proyecto) throw new Error(`Proyecto ${proyectoId} no encontrado`);
         const quantity = Number(item.cantidad);
         const unitPrice = Number(item.precio_unitario) || 0;
         const discount = Number(item.porcentaje_descuento) || 0;
@@ -113,8 +121,11 @@ router.post('/movimientos', checkPermiso('movimientos', 'crear'), async (req: an
         const detail = await tx.movimientoDetalle.create({
           data: {
             empresaId, cabeceraId: movement.id, productoId, cantidad: quantity,
-            centroCostoId: nullableId(item.centro_costo_id),
-            proyectoId: nullableId(item.proyecto_id),
+            productoNombre: product.nombre,
+            centroCostoId,
+            centroCostoNombre: centroCosto?.nombre ?? null,
+            proyectoId,
+            proyectoNombre: proyecto?.nombre ?? null,
             precioUnitario: unitPrice, porcentajeDescuento: discount, porcentajeImpuesto: tax,
             costoUnitario: netUnitCost, costoTotal: documentTotal,
           },
@@ -173,8 +184,10 @@ router.get('/movimientos/solicitudes-anulacion', checkPermiso('movimientos', 've
         id: detail.id,
         cantidad: detail.cantidad,
         productoCodigo: detail.producto?.codigo ?? null,
-        productoNombre: detail.producto?.nombre ?? null,
+        productoNombre: detail.productoNombre ?? detail.producto?.nombre ?? null,
         unidadMedida: detail.producto?.unidadMedida ?? null,
+        centroCostoNombre: detail.centroCostoNombre ?? record.centroCosto?.nombre ?? null,
+        proyectoNombre: detail.proyectoNombre ?? record.proyecto?.nombre ?? null,
       })),
     }))));
   } catch (error) { return res.status(500).json({ error: String(error) }); }
@@ -229,6 +242,12 @@ router.put('/movimientos/:id', checkPermiso('movimientos', 'editar'), async (req
         const productoId = Number(item.producto_id);
         const product = await tx.producto.findUnique({ where: { empresaId_id: { empresaId, id: productoId } } });
         if (!product) throw new Error(`Producto ${item.producto_id} no encontrado`);
+        const centroCostoId = nullableId(item.centro_costo_id);
+        const proyectoId = nullableId(item.proyecto_id);
+        const centroCosto = centroCostoId === null ? null : await tx.centroCosto.findUnique({ where: { empresaId_id: { empresaId, id: centroCostoId } } });
+        const proyecto = proyectoId === null ? null : await tx.proyecto.findUnique({ where: { empresaId_id: { empresaId, id: proyectoId } } });
+        if (centroCostoId !== null && !centroCosto) throw new Error(`Centro de costo ${centroCostoId} no encontrado`);
+        if (proyectoId !== null && !proyecto) throw new Error(`Proyecto ${proyectoId} no encontrado`);
         const quantity = Number(item.cantidad);
         const unitPrice = Number(item.precio_unitario) || 0;
         const discount = Number(item.porcentaje_descuento) || 0;
@@ -244,8 +263,11 @@ router.put('/movimientos/:id', checkPermiso('movimientos', 'editar'), async (req
         const detail = await tx.movimientoDetalle.create({
           data: {
             empresaId, cabeceraId: headerId, productoId, cantidad: quantity,
-            centroCostoId: nullableId(item.centro_costo_id),
-            proyectoId: nullableId(item.proyecto_id),
+            productoNombre: product.nombre,
+            centroCostoId,
+            centroCostoNombre: centroCosto?.nombre ?? null,
+            proyectoId,
+            proyectoNombre: proyecto?.nombre ?? null,
             precioUnitario: unitPrice, porcentajeDescuento: discount, porcentajeImpuesto: tax,
             costoUnitario: netUnitCost, costoTotal: documentTotal,
           },

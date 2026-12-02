@@ -31,6 +31,8 @@ interface SolicitudAnulacion {
     producto_codigo: string | null;
     producto_nombre: string | null;
     unidad_medida: string | null;
+    centro_costo_nombre: string | null;
+    proyecto_nombre: string | null;
   }[];
 }
 
@@ -76,8 +78,11 @@ export default function Movimientos() {
 
   const initialDetalle = {
     producto_id: '',
+    producto_nombre: '',
     centro_costo_id: '',
+    centro_costo_nombre: '',
     proyecto_id: '',
+    proyecto_nombre: '',
     cantidad: '',
     precio_unitario: '',
     porcentaje_descuento: '0',
@@ -193,6 +198,8 @@ export default function Movimientos() {
               producto_codigo: detail.producto_codigo || null,
               producto_nombre: detail.producto_nombre || null,
               unidad_medida: null,
+              centro_costo_nombre: detail.centro_costo_nombre || null,
+              proyecto_nombre: detail.proyecto_nombre || null,
             })),
         }));
       setSolicitudesAnulacion(requests);
@@ -548,9 +555,12 @@ export default function Movimientos() {
         moneda: mov.moneda || 'PEN',
         tipo_cambio: (mov.tipo_cambio || 1).toString(),
         detalles: mov.detalles.map((d: any) => ({
-          producto_id: d.producto_id.toString(),
+          producto_id: d.producto_id?.toString() || '',
+          producto_nombre: d.producto_nombre || d.producto?.nombre || '',
           centro_costo_id: (d.centro_costo_id ?? mov.centro_costo_id)?.toString() || '',
+          centro_costo_nombre: d.centro_costo || '',
           proyecto_id: (d.proyecto_id ?? mov.proyecto_id)?.toString() || '',
+          proyecto_nombre: d.proyecto || '',
           cantidad: d.cantidad.toString(),
           precio_unitario: d.precio_unitario.toString(),
           porcentaje_descuento: d.porcentaje_descuento.toString(),
@@ -586,9 +596,12 @@ export default function Movimientos() {
         moneda: mov.moneda || 'PEN',
         tipo_cambio: (mov.tipo_cambio || 1).toString(),
         detalles: mov.detalles.map((d: any) => ({
-          producto_id: d.producto_id.toString(),
+          producto_id: d.producto_id?.toString() || '',
+          producto_nombre: d.producto_nombre || d.producto?.nombre || '',
           centro_costo_id: (d.centro_costo_id ?? mov.centro_costo_id)?.toString() || '',
+          centro_costo_nombre: d.centro_costo || '',
           proyecto_id: (d.proyecto_id ?? mov.proyecto_id)?.toString() || '',
+          proyecto_nombre: d.proyecto || '',
           cantidad: d.cantidad.toString(),
           precio_unitario: d.precio_unitario.toString(),
           porcentaje_descuento: d.porcentaje_descuento.toString(),
@@ -944,11 +957,6 @@ export default function Movimientos() {
                 type="text" placeholder="Número correlativo"
                 value={formData.numero_comprobante}
                 onChange={e => setFormData({...formData, numero_comprobante: e.target.value})}
-                onBlur={e => {
-                  if (e.target.value) {
-                    setFormData({...formData, numero_comprobante: e.target.value.padStart(10, '0')});
-                  }
-                }}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 maxLength={10}
               />
@@ -1345,6 +1353,11 @@ export default function Movimientos() {
                                 <span className="font-medium">{detalle.producto_nombre || 'Producto sin nombre'}</span>
                                 {detalle.producto_codigo && <span className="text-gray-500">({detalle.producto_codigo})</span>}
                                 <span className="text-gray-600">— {new Intl.NumberFormat('es-PE').format(detalle.cantidad)} {detalle.unidad_medida || ''}</span>
+                                {(detalle.centro_costo_nombre || detalle.proyecto_nombre) && (
+                                  <span className="basis-full text-xs text-gray-500">
+                                    {[detalle.centro_costo_nombre && `Centro de costo: ${detalle.centro_costo_nombre}`, detalle.proyecto_nombre && `Proyecto: ${detalle.proyecto_nombre}`].filter(Boolean).join(' · ')}
+                                  </span>
+                                )}
                               </li>
                             ))}
                           </ul>
@@ -1532,9 +1545,25 @@ export default function Movimientos() {
           <DialogDescription className="sr-only">Documento de movimiento para imprimir.</DialogDescription>
           <style>{`
             @media print {
-              body * { visibility: hidden; }
-              #print-area, #print-area * { visibility: visible; }
-              #print-area { position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 20px; }
+              html, body { margin: 0 !important; padding: 0 !important; }
+              #root { display: none !important; }
+              [data-slot="dialog-backdrop"] { display: none !important; }
+              [data-slot="dialog-content"] {
+                position: static !important;
+                inset: auto !important;
+                transform: none !important;
+                width: 100% !important;
+                max-height: none !important;
+                overflow: visible !important;
+                border: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+              }
+              #print-area {
+                position: static !important;
+                width: 100% !important;
+                margin: 0 !important;
+              }
               @page { size: auto; margin: 5mm; }
             }
           `}</style>
@@ -1550,8 +1579,8 @@ export default function Movimientos() {
                   </h1>
                 </div>
                 <div className="w-1/4 text-right text-[10px] space-y-1">
-                  <p>Código: FO-LOG-0020</p>
                   <p>Versión: 1</p>
+                  <p>N.° COMPROBANTE: {[formData.serie_comprobante, formData.numero_comprobante?.replace(/^0+(?=\d)/, '')].filter(Boolean).join('-') || '—'}</p>
                 </div>
               </div>
 
@@ -1582,43 +1611,45 @@ export default function Movimientos() {
                 </div>
               </div>
 
-              <table className="w-full border-collapse border-2 border-black text-center mb-16">
+              <table className="w-full border-collapse border-2 border-black text-center mb-2">
                 <thead>
                   <tr className="border-b-2 border-black font-bold">
                     <th className="border-r border-black py-2 w-1/6">CÓDIGO</th>
-                    <th className="border-r border-black py-2 w-2/6">DESCRIPCIÓN ARTICULO</th>
+                    <th className="border-r border-black py-2 w-3/6">DESCRIPCIÓN ARTICULO</th>
                     <th className="border-r border-black py-2 w-1/6">UNIDAD</th>
-                    <th className="border-r border-black py-2 w-1/6">C.PEDIDA</th>
-                    <th className="py-2 w-1/6">OBSERVACIÓN</th>
+                    <th className="py-2 w-1/6">C.PEDIDA</th>
                   </tr>
                 </thead>
                 <tbody>
                   {formData.detalles.map((det, i) => {
                     const prod = productos.find(p => p.id.toString() === det.producto_id);
+                    const centroCosto = centrosCosto.find(cc => cc.id === Number(det.centro_costo_id))?.nombre || det.centro_costo_nombre;
+                    const proyecto = proyectos.find(p => p.id === Number(det.proyecto_id))?.nombre || det.proyecto_nombre;
                     return (
                       <tr key={i} className="border-b border-black h-8">
                         <td className="border-r border-black px-2 uppercase">{prod?.codigo || ''}</td>
-                        <td className="border-r border-black px-2 uppercase text-left">{prod?.nombre || ''}</td>
+                        <td className="border-r border-black px-2 uppercase text-left">
+                          <div>{prod?.nombre || det.producto_nombre || ''}</div>
+                          {centroCosto || proyecto ? (
+                            <div className="text-[10px] font-normal normal-case text-gray-600">
+                              {[centroCosto && `Centro de costo: ${centroCosto}`, proyecto && `Proyecto: ${proyecto}`].filter(Boolean).join(' · ')}
+                            </div>
+                          ) : null}
+                        </td>
                         <td className="border-r border-black px-2 uppercase">{prod?.unidad_medida || ''}</td>
                         <td className="border-r border-black px-2">{det.cantidad || ''}</td>
-                        <td className="px-2">{formData.observaciones || ''}</td>
                       </tr>
                     );
                   })}
-                  {/* Empty rows to fill space if needed */}
-                  {Array.from({ length: Math.max(0, 5 - formData.detalles.length) }).map((_, i) => (
-                    <tr key={`empty-${i}`} className="border-b border-black h-8">
-                      <td className="border-r border-black"></td>
-                      <td className="border-r border-black"></td>
-                      <td className="border-r border-black"></td>
-                      <td className="border-r border-black"></td>
-                      <td></td>
-                    </tr>
-                  ))}
                 </tbody>
               </table>
 
-              <div className="flex justify-between items-end mt-12 mb-8 px-12">
+              <div className="mb-4 border border-black p-2">
+                <span className="font-bold">OBSERVACIONES:</span>
+                <p className="mt-1 whitespace-pre-wrap">{formData.observaciones || ''}</p>
+              </div>
+
+              <div className="flex justify-between items-end mt-6 mb-6 px-12">
                 <div className="w-1/3 text-center border-t border-black pt-2 font-bold text-xs">
                   QUIEN AUTORIZA LA ENTREGA
                 </div>
