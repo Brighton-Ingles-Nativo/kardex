@@ -65,19 +65,14 @@ export function initializeRealtime(
 ) {
   io = new Server(httpServer, {
     transports: ['websocket'],
+    // WebSocket origins are checked here, including the public host behind the proxy.
+    // A separate CORS middleware must not reject same-origin handshakes first.
     allowRequest: (request, callback) => {
       const origin = request.headers.origin;
       const host = String(request.headers['x-forwarded-host'] ?? request.headers.host ?? '').split(',')[0].trim();
       let sameHost = false;
       try { sameHost = typeof origin === 'string' && new URL(origin).host === host; } catch { /* Invalid origins are rejected. */ }
       callback(null, !origin || sameHost || allowedOrigins.has(origin) || allowDevelopmentOrigin(origin));
-    },
-    cors: {
-      origin: (origin, callback) => {
-        if (!origin || allowedOrigins.has(origin) || allowDevelopmentOrigin(origin)) return callback(null, true);
-        return callback(new Error('Origen no permitido'));
-      },
-      credentials: true,
     },
   });
 
@@ -157,7 +152,7 @@ export function initializeRealtime(
     socket.once('disconnect', () => socket.conn.off('packet', onPacket));
     socket.on('realtime:subscribe', async (
       requested: unknown,
-      acknowledge?: (response: { ok: boolean; resources?: RealtimeResource[]; error?: string }) => void,
+      acknowledge?: (response: { ok: boolean; resources?: RealtimeResource[]; error?: string; code?: string }) => void,
     ) => {
       if (typeof acknowledge !== 'function') return;
       if (!Array.isArray(requested) || requested.length > 3 || requested.some((item) => !['productos', 'movimientos', 'alertas-stock'].includes(item))) {
@@ -180,15 +175,15 @@ export function initializeRealtime(
           }
         }
         await socket.join(resources.map((resource) => resourceRoom(empresaId, resource)));
+        const alerts = resources.includes('alertas-stock') ? await listStockAlerts(empresaId) : null;
         acknowledge({ ok: true, resources });
-        if (resources.includes('alertas-stock')) {
-          const alerts = await listStockAlerts(empresaId);
+        if (alerts !== null) {
           if (socket.connected) socket.emit('stock:alerts', { empresaId, alerts });
           queueStockAlertEvaluation(empresaId);
         }
       } catch (error) {
         console.error('No se pudo completar la suscripción:', error);
-        socket.emit('realtime:error', { message: 'No se pudieron cargar las alertas de stock.' });
+        acknowledge({ ok: false, code: 'RETRY_LATER', error: 'No se pudo completar la suscripción.' });
       }
     });
 
