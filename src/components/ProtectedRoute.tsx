@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import SessionRecovery from './SessionRecovery';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -15,7 +16,7 @@ interface ProtectedRouteProps {
  * - Otherwise → render children
  */
 export default function ProtectedRoute({ children, modulo, accion = 'ver' }: ProtectedRouteProps) {
-  const { usuario, isLoading, hasPermiso } = useAuth();
+  const { usuario, isLoading, hasPermiso, sessionError } = useAuth();
 
   if (isLoading) {
     return (
@@ -29,6 +30,7 @@ export default function ProtectedRoute({ children, modulo, accion = 'ver' }: Pro
   }
 
   if (!usuario) {
+    if (sessionError) return <SessionRecovery />;
     return <Navigate to="/login" replace />;
   }
 
