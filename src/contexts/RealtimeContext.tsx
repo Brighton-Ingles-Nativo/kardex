@@ -20,16 +20,17 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const empresaId = usuario?.empresaActivaId ?? null;
   const listeners = useRef(new Map<RealtimeResource, Set<Listener>>());
   const connectedOnce = useRef(false);
+  const isSuperAdmin = usuario?.roles.some((role) => role.nombre === 'SUPER_ADMIN') ?? false;
+  const canReadProducts = isSuperAdmin || Boolean(usuario?.permisos.includes('productos:ver'));
+  const canReadMovements = isSuperAdmin || Boolean(usuario?.permisos.includes('movimientos:ver'));
+  const canReadDashboard = isSuperAdmin || Boolean(usuario?.permisos.includes('dashboard:ver'));
   const resources = useMemo<RealtimeResource[]>(() => {
-    if (!usuario) return [];
-    const isSuperAdmin = usuario.roles.some((role) => role.nombre === 'SUPER_ADMIN');
-    const canReadDashboard = isSuperAdmin || usuario.permisos.includes('dashboard:ver');
     return [
-      ...(isSuperAdmin || canReadDashboard || usuario.permisos.includes('productos:ver') ? ['productos' as const] : []),
-      ...(isSuperAdmin || canReadDashboard || usuario.permisos.includes('movimientos:ver') ? ['movimientos' as const] : []),
-      ...(isSuperAdmin || usuario.permisos.includes('productos:ver') ? ['alertas-stock' as const] : []),
+      ...(canReadDashboard || canReadProducts ? ['productos' as const] : []),
+      ...(canReadDashboard || canReadMovements ? ['movimientos' as const] : []),
+      ...(canReadProducts ? ['alertas-stock' as const] : []),
     ];
-  }, [usuario]);
+  }, [canReadDashboard, canReadProducts, canReadMovements]);
 
   const dispatch = useCallback((resource: RealtimeResource) => {
     listeners.current.get(resource)?.forEach((listener) => listener());
@@ -51,11 +52,24 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     setAlerts([]);
     if (!usuario || !empresaId || resources.length === 0) return;
     const socket = io({
+      autoConnect: false,
       path: '/socket.io',
       transports: ['websocket'],
       withCredentials: true,
       auth: { empresaId },
       reconnection: true,
+    });
+    let disposed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearRetry = () => { clearTimeout(retryTimer); retryTimer = undefined; };
+    const retryConnection = () => {
+      if (disposed) return;
+      socket.disconnect();
+      clearRetry();
+      retryTimer = setTimeout(() => { retryTimer = undefined; socket.connect(); }, 5000);
+    };
+    socket.on('connect_error', (error: Error & { data?: { code?: string } }) => {
+      if (error.data?.code === 'RETRY_LATER') retryConnection();
     });
     socket.on('data:changed', (event: { empresaId?: number; resource?: RealtimeResource }) => {
       if (event.empresaId !== empresaId || (event.resource !== 'productos' && event.resource !== 'movimientos')) return;
@@ -77,7 +91,13 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       dispatch('alertas-stock');
     });
     socket.on('connect', () => {
-      socket.emit('realtime:subscribe', resources, (response: { ok?: boolean; resources?: RealtimeResource[] }) => {
+      clearRetry();
+      socket.timeout(10000).emit('realtime:subscribe', resources, (error: Error | null, response?: { ok?: boolean; resources?: RealtimeResource[]; code?: string }) => {
+        if (disposed) return;
+        if (error || response?.code === 'RETRY_LATER') {
+          retryConnection();
+          return;
+        }
         if (!response?.ok) {
           socket.disconnect();
           return;
@@ -86,7 +106,8 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         connectedOnce.current = true;
       });
     });
-    return () => { socket.disconnect(); };
+    socket.connect();
+    return () => { disposed = true; clearRetry(); socket.removeAllListeners(); socket.disconnect(); };
   }, [dispatch, empresaId, notify, resources, usuario?.id]);
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;

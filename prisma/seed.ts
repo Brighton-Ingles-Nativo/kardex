@@ -257,6 +257,21 @@ async function seed() {
     const companies = [palma, brighton];
     const companyId = palma.id;
 
+    const productCodeBases = [
+      { codigo: 'ACT', nombre: 'ACTIVOS', esActivo: true },
+      { codigo: 'CON', nombre: 'CONSUMIBLES', esActivo: false },
+      { codigo: 'PRO', nombre: 'PROYECTOS', esActivo: false },
+      { codigo: 'MKT', nombre: 'MARKETING', esActivo: false },
+    ];
+    await tx.codigoProducto.createMany({
+      data: companies.flatMap((company) => productCodeBases.map((base) => ({
+        ...base,
+        empresaId: company.id,
+        estado: true,
+      }))),
+      skipDuplicates: true,
+    });
+
     const areaIds = new Map<number, number>();
     for (const { id: sourceId, ...data } of records.areas) {
       const row = await tx.area.upsert({
