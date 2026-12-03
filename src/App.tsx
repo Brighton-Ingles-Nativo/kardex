@@ -9,6 +9,7 @@ import { Bell, ChevronRight } from 'lucide-react';
 import { AuthProvider, useAuth, authFetch } from '@/contexts/AuthContext';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { NoticeProvider } from '@/contexts/NoticeContext';
+import { RealtimeProvider, useRealtimeRevision } from '@/contexts/RealtimeContext';
 import AppSidebar from '@/components/AppSidebar';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import Login from '@/pages/Login';
@@ -29,6 +30,7 @@ function NotificationBell() {
   const isSuperAdmin = usuario?.roles.some(role => role.nombre === 'SUPER_ADMIN');
   const empresaActivaId = usuario?.empresaActivaId;
   const [pendientes, setPendientes] = React.useState(0);
+  const movimientosRevision = useRealtimeRevision('movimientos');
 
   React.useEffect(() => {
     if (!isSuperAdmin) return;
@@ -41,9 +43,7 @@ function NotificationBell() {
     };
 
     fetchPendientes();
-    const interval = setInterval(fetchPendientes, 10000);
-    return () => clearInterval(interval);
-  }, [empresaActivaId, isSuperAdmin]);
+  }, [empresaActivaId, isSuperAdmin, movimientosRevision]);
 
   if (!isSuperAdmin) return null;
 
@@ -140,9 +140,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <NoticeProvider>
-          <AppRoutes />
-        </NoticeProvider>
+        <RealtimeProvider>
+          <NoticeProvider>
+            <AppRoutes />
+          </NoticeProvider>
+        </RealtimeProvider>
       </AuthProvider>
     </BrowserRouter>
   );

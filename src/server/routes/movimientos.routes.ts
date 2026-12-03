@@ -4,6 +4,7 @@ import { checkPermiso } from '../middleware/checkPermiso.js';
 import { parseId, toApiShape } from '../orm-utils.js';
 import { comprobanteUrl } from '../comprobantes.js';
 import { applyKardex, serializableTransaction } from '../services/kardex.service.js';
+import { emitDataChanged } from '../realtime.js';
 
 const router = Router();
 
@@ -139,6 +140,8 @@ router.post('/movimientos', checkPermiso('movimientos', 'crear'), async (req: an
       }
       return movement;
     });
+    emitDataChanged(empresaId, 'movimientos');
+    if (estado === 'CONFIRMADO') emitDataChanged(empresaId, 'productos');
     return res.json(toApiShape({ ...header, documentoPdf: comprobanteUrl(header.documentoPdf, empresaId) }));
   } catch (error) { return res.status(400).json({ error: String(error) }); }
 });
@@ -281,6 +284,8 @@ router.put('/movimientos/:id', checkPermiso('movimientos', 'editar'), async (req
       }
       return movement;
     });
+    emitDataChanged(empresaId, 'movimientos');
+    if (estado === 'CONFIRMADO') emitDataChanged(empresaId, 'productos');
     return res.json(toApiShape({ ...header, documentoPdf: comprobanteUrl(header.documentoPdf, empresaId) }));
   } catch (error) { return res.status(400).json({ error: String(error) }); }
 });
@@ -292,15 +297,17 @@ router.put('/movimientos/:id/estado', checkPermiso('movimientos', 'editar'), asy
   const userId = req.usuario.id;
   if (!headerId) return res.status(400).json({ error: 'ID inválido' });
   try {
-    const header = await serializableTransaction(async (tx) => {
+    const result = await serializableTransaction(async (tx) => {
       const movement = await tx.movimientoCabecera.findUnique({
         where: { empresaId_id: { empresaId, id: headerId } }, include: { detalles: { orderBy: { id: 'asc' } } },
       });
       if (!movement) throw new Error('Movimiento no encontrado');
-    if (movement.estado === estado) {
-      const { detalles: _detalles, ...headerOnly } = movement;
-      return headerOnly;
-    }
+      if (movement.estado === estado) {
+        const { detalles: _detalles, ...headerOnly } = movement;
+        return { header: headerOnly, stockChanged: false, changed: false };
+      }
+      const stockChanged = (movement.estado === 'BORRADOR' && estado === 'CONFIRMADO')
+        || (['CONFIRMADO', 'SOLICITUD_ANULACION'].includes(movement.estado ?? '') && estado === 'ANULADO');
       if (movement.estado === 'ANULADO') throw new Error('Un movimiento anulado no puede cambiar de estado');
 
       if (movement.estado === 'BORRADOR' && estado === 'CONFIRMADO') {
@@ -347,12 +354,15 @@ router.put('/movimientos/:id/estado', checkPermiso('movimientos', 'editar'), asy
         throw new Error(`Transición de estado no válida: ${movement.estado} -> ${estado}`);
       }
 
-      return tx.movimientoCabecera.update({
+      const header = await tx.movimientoCabecera.update({
         where: { empresaId_id: { empresaId, id: headerId } },
         data: { estado, usuarioId: userId },
       });
+      return { header, stockChanged, changed: true };
     });
-    return res.json(toApiShape({ ...header, documentoPdf: comprobanteUrl(header.documentoPdf, req.empresaId!) }));
+    if (result.changed) emitDataChanged(empresaId, 'movimientos');
+    if (result.stockChanged) emitDataChanged(empresaId, 'productos');
+    return res.json(toApiShape({ ...result.header, documentoPdf: comprobanteUrl(result.header.documentoPdf, req.empresaId!) }));
   } catch (error) { return res.status(400).json({ error: String(error) }); }
 });
 

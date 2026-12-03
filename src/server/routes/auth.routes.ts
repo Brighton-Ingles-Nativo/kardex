@@ -14,6 +14,7 @@ import {
   setSessionCookie,
   verifySession,
 } from '../middleware/auth.js';
+import { disconnectSessionSockets } from '../realtime.js';
 
 const router = Router();
 const loginAttempts = new Map<string, { count: number; lastAttempt: number }>();
@@ -173,11 +174,15 @@ router.post('/logout', async (req: Request, res: Response) => {
       if (credential.transport === 'cookie') {
         const session = await prisma.userSession.findUnique({
           where: { tokenHash },
-          select: { csrfToken: true },
+          select: { id: true, csrfToken: true },
         });
         if (session && !hasValidCsrfToken(req, session.csrfToken)) {
           return res.status(403).json({ error: 'Token CSRF inválido o ausente', code: 'CSRF_INVALID' });
         }
+        if (session) disconnectSessionSockets(session.id);
+      } else {
+        const session = await prisma.userSession.findUnique({ where: { tokenHash }, select: { id: true } });
+        if (session) disconnectSessionSockets(session.id);
       }
       await prisma.userSession.deleteMany({ where: { tokenHash } });
     }

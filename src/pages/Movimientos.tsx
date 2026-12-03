@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import SearchableSelect from '../components/SearchableSelect';
 import ManageOptionsModal from '../components/ManageOptionsModal';
 import { useAuth, authFetch } from '../contexts/AuthContext';
+import { useRealtimeRevision } from '../contexts/RealtimeContext';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { nextProductCode } from '../lib/product-codes';
@@ -48,6 +49,8 @@ function formatMovementDate(value: string | null): string {
 
 export default function Movimientos() {
   const { hasPermiso, usuario } = useAuth();
+  const productosRevision = useRealtimeRevision('productos');
+  const movimientosRevision = useRealtimeRevision('movimientos');
   const { confirm, confirmDialog } = useConfirmDialog();
   const { notify } = useNotice();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -461,8 +464,20 @@ export default function Movimientos() {
   }, []);
 
   useEffect(() => {
+    if (productosRevision > 0) {
+      authFetch('/api/productos').then(res => res.json()).then(data => setProductos(data));
+    }
+  }, [productosRevision]);
+
+  useEffect(() => {
     if (isSuperAdmin) fetchSolicitudesAnulacion();
   }, [isSuperAdmin]);
+
+  useEffect(() => {
+    if (movimientosRevision === 0) return;
+    fetchHistorial();
+    if (isSuperAdmin) void fetchSolicitudesAnulacion();
+  }, [isSuperAdmin, movimientosRevision]);
 
   useEffect(() => {
     if (searchParams.get('tab') === 'solicitudes-anulacion' && isSuperAdmin) {
