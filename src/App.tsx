@@ -4,12 +4,13 @@
  */
 
 import React from 'react';
-import { BrowserRouter, Routes, Route, Link, Navigate, Outlet, useLocation } from 'react-router-dom';
-import { Bell, ChevronRight } from 'lucide-react';
-import { AuthProvider, useAuth, authFetch } from '@/contexts/AuthContext';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { ChevronRight } from 'lucide-react';
+import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { NoticeProvider } from '@/contexts/NoticeContext';
-import { RealtimeProvider, useRealtimeRevision } from '@/contexts/RealtimeContext';
+import { RealtimeProvider } from '@/contexts/RealtimeContext';
+import NotificationBell from '@/components/NotificationBell';
 import AppSidebar from '@/components/AppSidebar';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import Login from '@/pages/Login';
@@ -24,44 +25,6 @@ import EmpresasPage from '@/pages/admin/Empresas';
 import UsuariosPage from '@/pages/admin/Usuarios';
 import RolesPage from '@/pages/admin/Roles';
 import Configuracion from '@/pages/Configuracion';
-
-function NotificationBell() {
-  const { usuario } = useAuth();
-  const isSuperAdmin = usuario?.roles.some(role => role.nombre === 'SUPER_ADMIN');
-  const empresaActivaId = usuario?.empresaActivaId;
-  const [pendientes, setPendientes] = React.useState(0);
-  const movimientosRevision = useRealtimeRevision('movimientos');
-
-  React.useEffect(() => {
-    if (!isSuperAdmin) return;
-
-    const fetchPendientes = () => {
-      authFetch('/api/movimientos/pendientes-anulacion')
-        .then(response => response.json())
-        .then(data => setPendientes(data.total))
-        .catch(() => {});
-    };
-
-    fetchPendientes();
-  }, [empresaActivaId, isSuperAdmin, movimientosRevision]);
-
-  if (!isSuperAdmin) return null;
-
-  return (
-    <Link
-      to="/movimientos"
-      aria-label={pendientes > 0 ? `${pendientes} solicitudes pendientes de anulación` : 'Solicitudes de anulación'}
-      className="relative inline-flex size-9 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-    >
-      <Bell className="size-[18px]" aria-hidden="true" />
-      {pendientes > 0 && (
-        <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full border-2 border-white bg-red-500 text-[9px] font-bold leading-none text-white">
-          {pendientes}
-        </span>
-      )}
-    </Link>
-  );
-}
 
 function Layout({ children }: { children: React.ReactNode }) {
   const { usuario } = useAuth();
@@ -140,11 +103,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <RealtimeProvider>
-          <NoticeProvider>
+        <NoticeProvider>
+          <RealtimeProvider>
             <AppRoutes />
-          </NoticeProvider>
-        </RealtimeProvider>
+          </RealtimeProvider>
+        </NoticeProvider>
       </AuthProvider>
     </BrowserRouter>
   );

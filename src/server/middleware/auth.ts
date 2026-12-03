@@ -112,7 +112,7 @@ export function hasValidCsrfToken(req: Request, expectedToken: string | null | u
 
 export const verifySession = async (req: AuthRequest, res: Response, next: NextFunction) => {
   const credential = getSessionCredential(req);
-  if (!credential) return res.status(401).json({ error: 'Sesión requerida' });
+  if (!credential) return res.status(401).json({ error: 'Sesión requerida', code: 'SESSION_REQUIRED' });
 
   try {
     const tokenHash = hashSessionToken(credential.token);
@@ -123,10 +123,10 @@ export const verifySession = async (req: AuthRequest, res: Response, next: NextF
       },
     });
 
-    if (!session) return res.status(401).json({ error: 'Sesión inválida' });
+    if (!session) return res.status(401).json({ error: 'Sesión inválida', code: 'SESSION_INVALID' });
     if (session.expiraEn.getTime() <= Date.now() || !session.usuario.activo) {
       await prisma.userSession.deleteMany({ where: { id: session.id } });
-      return res.status(401).json({ error: 'Sesión expirada o cuenta desactivada' });
+      return res.status(401).json({ error: 'Sesión expirada o cuenta desactivada', code: session.usuario.activo ? 'SESSION_EXPIRED' : 'ACCOUNT_DISABLED' });
     }
 
     const safeMethod = req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS';
@@ -142,7 +142,7 @@ export const verifySession = async (req: AuthRequest, res: Response, next: NextF
         where: { id: session.id, expiraEn: { gt: now } },
         data: { expiraEn: expiresAt, ultimoUsoEn: now },
       });
-      if (renewed.count === 0) return res.status(401).json({ error: 'Sesión expirada' });
+      if (renewed.count === 0) return res.status(401).json({ error: 'Sesión expirada', code: 'SESSION_EXPIRED' });
       if (credential.transport === 'cookie') {
         setSessionCookie(res, credential.token);
       }

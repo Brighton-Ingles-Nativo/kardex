@@ -3,6 +3,8 @@ import { prisma } from '../prisma.js';
 import { checkPermiso } from '../middleware/checkPermiso.js';
 import { isUniqueConstraintError, parseId, toApiShape } from '../orm-utils.js';
 import { emitDataChanged } from '../realtime.js';
+import { predictCompanyStockRisk } from '../services/stock-prediction.service.js';
+import { listStockAlerts } from '../services/stock-alerts.service.js';
 
 const router = Router();
 
@@ -188,6 +190,21 @@ router.patch('/codigos-producto/:id/estado', checkPermiso('productos', 'editar')
     if (!result.count) return res.status(404).json({ error: 'Código base no encontrado.' });
     return res.json({ success: true });
   } catch (error) { return res.status(500).json({ error: String(error) }); }
+});
+
+router.get('/notificaciones/stock', checkPermiso('productos', 'ver'), async (req, res) => {
+  try { return res.json(await listStockAlerts(req.empresaId!)); }
+  catch { return res.status(500).json({ error: 'No se pudieron cargar las alertas de stock.' }); }
+});
+
+router.get('/productos/predicciones-stock', checkPermiso('productos', 'ver'), async (req, res) => {
+  try {
+    const predictions = await predictCompanyStockRisk(req.empresaId!);
+    return res.json(toApiShape(predictions));
+  } catch (error) {
+    console.error('Error al calcular riesgo predictivo de stock:', error);
+    return res.status(500).json({ error: 'No se pudo calcular la predicción de stock.' });
+  }
 });
 
 router.get('/productos', checkPermiso('productos', 'ver'), async (req, res) => {
