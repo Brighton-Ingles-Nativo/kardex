@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../prisma.js';
 import { checkPermiso } from '../middleware/checkPermiso.js';
 import { isUniqueConstraintError, parseId, toApiShape } from '../orm-utils.js';
+import { emitDataChanged } from '../realtime.js';
 
 const router = Router();
 
@@ -227,6 +228,7 @@ const createProduct = async (req: any, res: any) => {
       const product = await prisma.producto.create({
         data: { ...productData, codigo: `${prefix}${correlativo}` },
       });
+      emitDataChanged(empresaId, 'productos');
       return res.json(toApiShape(product));
     }
 
@@ -234,6 +236,7 @@ const createProduct = async (req: any, res: any) => {
       const codigo = await nextProductCode(empresaId, prefix);
       try {
         const product = await prisma.producto.create({ data: { ...productData, codigo } });
+        emitDataChanged(empresaId, 'productos');
         return res.json(toApiShape(product));
       } catch (error) {
         if (isUniqueConstraintError(error) && attempt < 4) continue;
@@ -344,6 +347,7 @@ router.post('/productos/bulk', checkPermiso('productos', 'crear'), async (req, r
       return { creados, actualizados };
     });
 
+    if (resultado.creados + resultado.actualizados > 0) emitDataChanged(empresaId, 'productos');
     return res.json({ success: true, count: resultado.creados + resultado.actualizados, ...resultado });
   } catch (error) {
     if (isUniqueConstraintError(error)) return res.status(409).json({ error: 'No se pudo reservar un código de producto. Revisa los correlativos e inténtalo nuevamente.' });
@@ -360,6 +364,7 @@ router.put('/productos/:id', checkPermiso('productos', 'editar'), async (req, re
       data: { codigo, nombre, unidadMedida: unidad_medida, tipoMercaderia: tipo_mercaderia, stockActual: Number(stock_actual), codigoExistenciaSunat: String(codigo_existencia_sunat) },
     });
     if (!result.count) return res.status(404).json({ error: 'Producto no encontrado' });
+    emitDataChanged(req.empresaId!, 'productos');
     return res.json(toApiShape(await prisma.producto.findUniqueOrThrow({ where: { empresaId_id: { empresaId: req.empresaId!, id } } })));
   } catch (error) { return res.status(500).json({ error: String(error) }); }
 });
@@ -374,6 +379,7 @@ router.delete('/productos/:id', checkPermiso('productos', 'eliminar'), async (re
       return res.status(400).json({ error: 'No se puede eliminar un producto con movimientos de kardex registrados.' });
     }
     await prisma.producto.deleteMany({ where: { id, empresaId: req.empresaId! } });
+    emitDataChanged(req.empresaId!, 'productos');
     return res.json({ success: true });
   } catch (error) { return res.status(500).json({ error: String(error) }); }
 });

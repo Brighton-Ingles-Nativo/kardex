@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { authFetch, useAuth } from '../contexts/AuthContext';
+import { useRealtimeRevision } from '../contexts/RealtimeContext';
 import { canAccessConfiguration } from '../lib/configuration-permissions';
 
 interface RecentMovement {
@@ -115,6 +116,8 @@ function LoadingDashboard() {
 
 export default function Dashboard() {
   const { usuario, hasPermiso } = useAuth();
+  const productosRevision = useRealtimeRevision('productos');
+  const movimientosRevision = useRealtimeRevision('movimientos');
   const [stats, setStats] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -140,7 +143,7 @@ export default function Dashboard() {
       .finally(() => { if (active) setLoading(false); });
 
     return () => { active = false; };
-  }, [usuario?.empresaActivaId, reloadKey]);
+  }, [usuario?.empresaActivaId, reloadKey, productosRevision, movimientosRevision]);
 
   if (loading && !stats) return <LoadingDashboard />;
 

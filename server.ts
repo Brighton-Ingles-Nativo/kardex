@@ -1,4 +1,5 @@
 import express from 'express';
+import { createServer } from 'node:http';
 import path from 'path';
 import cors from 'cors';
 import dotenv from 'dotenv';
@@ -16,6 +17,7 @@ import movimientosRoutes from './src/server/routes/movimientos.routes.js';
 import kardexRoutes from './src/server/routes/kardex.routes.js';
 import dashboardRoutes from './src/server/routes/dashboard.routes.js';
 import { requireEmpresa, verifySession } from './src/server/middleware/auth.js';
+import { initializeRealtime } from './src/server/realtime.js';
 
 dotenv.config();
 
@@ -81,7 +83,9 @@ async function startServer() {
     });
   });
 
-  app.listen(port, '0.0.0.0', () => console.log(`Server running on http://localhost:${port}`));
+  const httpServer = createServer(app);
+  initializeRealtime(httpServer, allowedOrigins, isAllowedDevelopmentOrigin);
+  httpServer.listen(port, '0.0.0.0', () => console.log(`Server running on http://localhost:${port}`));
 }
 
 startServer().catch((error) => {

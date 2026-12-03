@@ -3,6 +3,7 @@ import { Plus, Search, Settings, Edit2, Trash2, Upload, Download } from 'lucide-
 import * as XLSX from 'xlsx';
 import ManageOptionsModal from '../components/ManageOptionsModal';
 import { useAuth, authFetch } from '../contexts/AuthContext';
+import { useRealtimeRevision } from '../contexts/RealtimeContext';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
@@ -60,6 +61,7 @@ type ProductImportDraft = {
 
 export default function Productos() {
   const { hasPermiso } = useAuth();
+  const productosRevision = useRealtimeRevision('productos');
   const { confirm, confirmDialog } = useConfirmDialog();
   const { notify } = useNotice();
   const [productos, setProductos] = useState<any[]>([]);
@@ -217,6 +219,10 @@ export default function Productos() {
     fetchTiposExistencia();
     fetchCodigosBase();
   }, []);
+
+  useEffect(() => {
+    if (productosRevision > 0) fetchProductos();
+  }, [productosRevision]);
 
   useEffect(() => {
     if (editingId || unidades.length === 0) return;
