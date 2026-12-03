@@ -15,6 +15,8 @@ interface SearchableSelectProps {
   className?: string;
   disabled?: boolean;
   required?: boolean;
+  onCreateOption?: (searchTerm: string) => void;
+  initialOptionsLimit?: number;
 }
 
 export default function SearchableSelect({
@@ -25,6 +27,8 @@ export default function SearchableSelect({
   className = '',
   disabled = false,
   required = false,
+  onCreateOption,
+  initialOptionsLimit,
 }: SearchableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -43,15 +47,26 @@ export default function SearchableSelect({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const filteredOptions = options.filter(opt =>
+  const matchingOptions = options.filter(opt =>
     opt.label.toLowerCase().includes(searchTerm.toLowerCase()) ||
     (opt.sublabel && opt.sublabel.toLowerCase().includes(searchTerm.toLowerCase()))
   );
+  const filteredOptions = !searchTerm.trim() && initialOptionsLimit !== undefined
+    ? matchingOptions.slice(0, initialOptionsLimit)
+    : matchingOptions;
 
   const handleSelect = (val: string | number) => {
     onChange(val.toString());
     setIsOpen(false);
     setSearchTerm('');
+  };
+
+  const handleCreateOption = () => {
+    const name = searchTerm.trim();
+    if (!name || !onCreateOption) return;
+    setIsOpen(false);
+    setSearchTerm('');
+    onCreateOption(name);
   };
 
   useEffect(() => {
@@ -126,6 +141,16 @@ export default function SearchableSelect({
               ))
             ) : (
               <div className="px-3 py-2 text-sm text-gray-500 text-center">No se encontraron resultados</div>
+            )}
+            {onCreateOption && searchTerm.trim() && (
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={handleCreateOption}
+                className="block w-full border-t border-gray-100 px-3 py-2 text-left text-sm font-medium text-indigo-700 hover:bg-indigo-50"
+              >
+                Crear producto «{searchTerm.trim()}»
+              </button>
             )}
           </div>
         </div>

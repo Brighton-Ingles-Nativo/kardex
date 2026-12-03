@@ -10,5 +10,4 @@ coverage
 uploads
 .local-postgres
 *.log
-/bakup12nov.sql
 .DS_Store

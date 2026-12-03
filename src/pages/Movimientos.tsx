@@ -5,7 +5,9 @@ import * as XLSX from 'xlsx';
 import SearchableSelect from '../components/SearchableSelect';
 import ManageOptionsModal from '../components/ManageOptionsModal';
 import { useAuth, authFetch } from '../contexts/AuthContext';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { nextProductCode } from '../lib/product-codes';
 import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
 
@@ -31,6 +33,8 @@ interface SolicitudAnulacion {
     producto_codigo: string | null;
     producto_nombre: string | null;
     unidad_medida: string | null;
+    centro_costo_nombre: string | null;
+    proyecto_nombre: string | null;
   }[];
 }
 
@@ -54,6 +58,8 @@ export default function Movimientos() {
       : hasPermiso('movimientos', 'crear') ? 'REGISTRAR' : 'HISTORIAL',
   );
   const [productos, setProductos] = useState<any[]>([]);
+  const [tiposExistencia, setTiposExistencia] = useState<any[]>([]);
+  const [codigosBase, setCodigosBase] = useState<any[]>([]);
   const [terceros, setTerceros] = useState<any[]>([]);
   const [areas, setAreas] = useState<any[]>([]);
   const [proyectos, setProyectos] = useState<any[]>([]);
@@ -73,11 +79,18 @@ export default function Movimientos() {
   } | null>(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [isViewOnlyPrint, setIsViewOnlyPrint] = useState(false);
+  const [showQuickProductModal, setShowQuickProductModal] = useState(false);
+  const [quickProductTargetIndex, setQuickProductTargetIndex] = useState<number | null>(null);
+  const [savingQuickProduct, setSavingQuickProduct] = useState(false);
+  const [quickProduct, setQuickProduct] = useState({ nombre: '', codigo_existencia_sunat: '', codigo_base_id: '', codigo_correlativo: '' });
 
   const initialDetalle = {
     producto_id: '',
+    producto_nombre: '',
     centro_costo_id: '',
+    centro_costo_nombre: '',
     proyecto_id: '',
+    proyecto_nombre: '',
     cantidad: '',
     precio_unitario: '',
     porcentaje_descuento: '0',
@@ -101,6 +114,13 @@ export default function Movimientos() {
     tipo_cambio: '1.00',
     detalles: [{ ...initialDetalle }]
   };
+
+  const quickProductBase = codigosBase.find((base) => String(base.id) === quickProduct.codigo_base_id);
+  const quickProductCode = quickProductBase
+    ? quickProductBase.es_activo
+      ? `${quickProductBase.codigo}${quickProduct.codigo_correlativo}`
+      : nextProductCode(quickProductBase.codigo, productos)
+    : '';
 
   const [formData, setFormData] = useState(initialForm);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -193,6 +213,8 @@ export default function Movimientos() {
               producto_codigo: detail.producto_codigo || null,
               producto_nombre: detail.producto_nombre || null,
               unidad_medida: null,
+              centro_costo_nombre: detail.centro_costo_nombre || null,
+              proyecto_nombre: detail.proyecto_nombre || null,
             })),
         }));
       setSolicitudesAnulacion(requests);
@@ -411,6 +433,12 @@ export default function Movimientos() {
     authFetch('/api/productos')
       .then(res => res.json())
       .then(data => setProductos(data));
+    authFetch('/api/tipos-existencia')
+      .then(res => res.json())
+      .then(data => setTiposExistencia(Array.isArray(data) ? data : []));
+    authFetch('/api/codigos-producto')
+      .then(res => res.json())
+      .then(data => setCodigosBase(Array.isArray(data) ? data.filter((base: any) => base.estado === true) : []));
     authFetch('/api/terceros')
       .then(res => res.json())
       .then(data => setTerceros(data));
@@ -548,9 +576,12 @@ export default function Movimientos() {
         moneda: mov.moneda || 'PEN',
         tipo_cambio: (mov.tipo_cambio || 1).toString(),
         detalles: mov.detalles.map((d: any) => ({
-          producto_id: d.producto_id.toString(),
+          producto_id: d.producto_id?.toString() || '',
+          producto_nombre: d.producto_nombre || d.producto?.nombre || '',
           centro_costo_id: (d.centro_costo_id ?? mov.centro_costo_id)?.toString() || '',
+          centro_costo_nombre: d.centro_costo || '',
           proyecto_id: (d.proyecto_id ?? mov.proyecto_id)?.toString() || '',
+          proyecto_nombre: d.proyecto || '',
           cantidad: d.cantidad.toString(),
           precio_unitario: d.precio_unitario.toString(),
           porcentaje_descuento: d.porcentaje_descuento.toString(),
@@ -586,9 +617,12 @@ export default function Movimientos() {
         moneda: mov.moneda || 'PEN',
         tipo_cambio: (mov.tipo_cambio || 1).toString(),
         detalles: mov.detalles.map((d: any) => ({
-          producto_id: d.producto_id.toString(),
+          producto_id: d.producto_id?.toString() || '',
+          producto_nombre: d.producto_nombre || d.producto?.nombre || '',
           centro_costo_id: (d.centro_costo_id ?? mov.centro_costo_id)?.toString() || '',
+          centro_costo_nombre: d.centro_costo || '',
           proyecto_id: (d.proyecto_id ?? mov.proyecto_id)?.toString() || '',
+          proyecto_nombre: d.proyecto || '',
           cantidad: d.cantidad.toString(),
           precio_unitario: d.precio_unitario.toString(),
           porcentaje_descuento: d.porcentaje_descuento.toString(),
@@ -683,6 +717,61 @@ export default function Movimientos() {
 
     newDetalles[index] = { ...newDetalles[index], [field]: newValue };
     setFormData({ ...formData, detalles: newDetalles });
+  };
+
+  const abrirAltaRapidaProducto = (index: number, nombre: string) => {
+    const tipoPredeterminado = tiposExistencia.find((tipo) => tipo.codigo_sunat === '01') ?? tiposExistencia[0];
+    const codigoBasePredeterminado = codigosBase[0];
+    setQuickProductTargetIndex(index);
+    setQuickProduct({
+      nombre,
+      codigo_existencia_sunat: tipoPredeterminado?.codigo_sunat ?? '',
+      codigo_base_id: codigoBasePredeterminado ? String(codigoBasePredeterminado.id) : '',
+      codigo_correlativo: '',
+    });
+    setShowQuickProductModal(true);
+  };
+
+  const guardarProductoRapido = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const tipoExistencia = tiposExistencia.find((tipo) => tipo.codigo_sunat === quickProduct.codigo_existencia_sunat);
+    if (!quickProductBase || !tipoExistencia) {
+      notify('Selecciona el tipo de existencia y el prefijo del código.', 'error');
+      return;
+    }
+    if (quickProductBase.es_activo && !/^\d+$/.test(quickProduct.codigo_correlativo.trim())) {
+      notify('El código de un activo debe contener solo números después del prefijo.', 'error');
+      return;
+    }
+
+    setSavingQuickProduct(true);
+    try {
+      const response = await authFetch('/api/movimientos/productos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nombre: quickProduct.nombre.trim(),
+          codigo_base_id: Number(quickProduct.codigo_base_id),
+          codigo_correlativo: quickProductBase.es_activo ? quickProduct.codigo_correlativo.trim() : undefined,
+          codigo_existencia_sunat: tipoExistencia.codigo_sunat,
+          tipo_mercaderia: tipoExistencia.nombre,
+          stock_actual: 0,
+        }),
+      });
+      const product = await response.json();
+      if (!response.ok) throw new Error(product?.error || 'No se pudo crear el producto.');
+      if (quickProductTargetIndex !== null) {
+        setProductos((current) => [product, ...current.filter((item) => item.id !== product.id)]);
+        actualizarDetalle(quickProductTargetIndex, 'producto_id', String(product.id));
+      }
+      setShowQuickProductModal(false);
+      setQuickProductTargetIndex(null);
+      notify(`Producto ${product.codigo} agregado y seleccionado en el detalle.`, 'success');
+    } catch (error: any) {
+      notify(error.message || 'No se pudo crear el producto.', 'error');
+    } finally {
+      setSavingQuickProduct(false);
+    }
   };
 
   const handleAddOption = async (name: string) => {
@@ -944,11 +1033,6 @@ export default function Movimientos() {
                 type="text" placeholder="Número correlativo"
                 value={formData.numero_comprobante}
                 onChange={e => setFormData({...formData, numero_comprobante: e.target.value})}
-                onBlur={e => {
-                  if (e.target.value) {
-                    setFormData({...formData, numero_comprobante: e.target.value.padStart(10, '0')});
-                  }
-                }}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 maxLength={10}
               />
@@ -1022,11 +1106,15 @@ export default function Movimientos() {
                       <SearchableSelect
                         value={detalle.producto_id}
                         onChange={val => actualizarDetalle(index, 'producto_id', val)}
+                        onCreateOption={hasPermiso('movimientos', 'crear') && formData.tipo_operacion !== 'SALIDA' && tiposExistencia.length > 0 && codigosBase.length > 0
+                          ? (nombre) => abrirAltaRapidaProducto(index, nombre)
+                          : undefined}
                         options={productos.map(p => ({
                           value: p.id,
                           label: p.nombre,
                           sublabel: p.codigo
                         }))}
+                        initialOptionsLimit={5}
                         placeholder="Seleccione..."
                         required
                       />
@@ -1345,6 +1433,11 @@ export default function Movimientos() {
                                 <span className="font-medium">{detalle.producto_nombre || 'Producto sin nombre'}</span>
                                 {detalle.producto_codigo && <span className="text-gray-500">({detalle.producto_codigo})</span>}
                                 <span className="text-gray-600">— {new Intl.NumberFormat('es-PE').format(detalle.cantidad)} {detalle.unidad_medida || ''}</span>
+                                {(detalle.centro_costo_nombre || detalle.proyecto_nombre) && (
+                                  <span className="basis-full text-xs text-gray-500">
+                                    {[detalle.centro_costo_nombre && `Centro de costo: ${detalle.centro_costo_nombre}`, detalle.proyecto_nombre && `Proyecto: ${detalle.proyecto_nombre}`].filter(Boolean).join(' · ')}
+                                  </span>
+                                )}
                               </li>
                             ))}
                           </ul>
@@ -1532,9 +1625,25 @@ export default function Movimientos() {
           <DialogDescription className="sr-only">Documento de movimiento para imprimir.</DialogDescription>
           <style>{`
             @media print {
-              body * { visibility: hidden; }
-              #print-area, #print-area * { visibility: visible; }
-              #print-area { position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 20px; }
+              html, body { margin: 0 !important; padding: 0 !important; }
+              #root { display: none !important; }
+              [data-slot="dialog-backdrop"] { display: none !important; }
+              [data-slot="dialog-content"] {
+                position: static !important;
+                inset: auto !important;
+                transform: none !important;
+                width: 100% !important;
+                max-height: none !important;
+                overflow: visible !important;
+                border: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+              }
+              #print-area {
+                position: static !important;
+                width: 100% !important;
+                margin: 0 !important;
+              }
               @page { size: auto; margin: 5mm; }
             }
           `}</style>
@@ -1550,8 +1659,8 @@ export default function Movimientos() {
                   </h1>
                 </div>
                 <div className="w-1/4 text-right text-[10px] space-y-1">
-                  <p>Código: FO-LOG-0020</p>
                   <p>Versión: 1</p>
+                  <p>N.° COMPROBANTE: {[formData.serie_comprobante, formData.numero_comprobante?.replace(/^0+(?=\d)/, '')].filter(Boolean).join('-') || '—'}</p>
                 </div>
               </div>
 
@@ -1582,43 +1691,45 @@ export default function Movimientos() {
                 </div>
               </div>
 
-              <table className="w-full border-collapse border-2 border-black text-center mb-16">
+              <table className="w-full border-collapse border-2 border-black text-center mb-2">
                 <thead>
                   <tr className="border-b-2 border-black font-bold">
                     <th className="border-r border-black py-2 w-1/6">CÓDIGO</th>
-                    <th className="border-r border-black py-2 w-2/6">DESCRIPCIÓN ARTICULO</th>
+                    <th className="border-r border-black py-2 w-3/6">DESCRIPCIÓN ARTICULO</th>
                     <th className="border-r border-black py-2 w-1/6">UNIDAD</th>
-                    <th className="border-r border-black py-2 w-1/6">C.PEDIDA</th>
-                    <th className="py-2 w-1/6">OBSERVACIÓN</th>
+                    <th className="py-2 w-1/6">C.PEDIDA</th>
                   </tr>
                 </thead>
                 <tbody>
                   {formData.detalles.map((det, i) => {
                     const prod = productos.find(p => p.id.toString() === det.producto_id);
+                    const centroCosto = centrosCosto.find(cc => cc.id === Number(det.centro_costo_id))?.nombre || det.centro_costo_nombre;
+                    const proyecto = proyectos.find(p => p.id === Number(det.proyecto_id))?.nombre || det.proyecto_nombre;
                     return (
                       <tr key={i} className="border-b border-black h-8">
                         <td className="border-r border-black px-2 uppercase">{prod?.codigo || ''}</td>
-                        <td className="border-r border-black px-2 uppercase text-left">{prod?.nombre || ''}</td>
+                        <td className="border-r border-black px-2 uppercase text-left">
+                          <div>{prod?.nombre || det.producto_nombre || ''}</div>
+                          {centroCosto || proyecto ? (
+                            <div className="text-[10px] font-normal normal-case text-gray-600">
+                              {[centroCosto && `Centro de costo: ${centroCosto}`, proyecto && `Proyecto: ${proyecto}`].filter(Boolean).join(' · ')}
+                            </div>
+                          ) : null}
+                        </td>
                         <td className="border-r border-black px-2 uppercase">{prod?.unidad_medida || ''}</td>
                         <td className="border-r border-black px-2">{det.cantidad || ''}</td>
-                        <td className="px-2">{formData.observaciones || ''}</td>
                       </tr>
                     );
                   })}
-                  {/* Empty rows to fill space if needed */}
-                  {Array.from({ length: Math.max(0, 5 - formData.detalles.length) }).map((_, i) => (
-                    <tr key={`empty-${i}`} className="border-b border-black h-8">
-                      <td className="border-r border-black"></td>
-                      <td className="border-r border-black"></td>
-                      <td className="border-r border-black"></td>
-                      <td className="border-r border-black"></td>
-                      <td></td>
-                    </tr>
-                  ))}
                 </tbody>
               </table>
 
-              <div className="flex justify-between items-end mt-12 mb-8 px-12">
+              <div className="mb-4 border border-black p-2">
+                <span className="font-bold">OBSERVACIONES:</span>
+                <p className="mt-1 whitespace-pre-wrap">{formData.observaciones || ''}</p>
+              </div>
+
+              <div className="flex justify-between items-end mt-6 mb-6 px-12">
                 <div className="w-1/3 text-center border-t border-black pt-2 font-bold text-xs">
                   QUIEN AUTORIZA LA ENTREGA
                 </div>
@@ -1659,6 +1770,122 @@ export default function Movimientos() {
                 </button>
               )}
             </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={showQuickProductModal}
+        onOpenChange={(open) => {
+          if (!open && !savingQuickProduct) {
+            setShowQuickProductModal(false);
+            setQuickProductTargetIndex(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Agregar producto al catálogo</DialogTitle>
+            <DialogDescription>
+              Completa los datos básicos. La unidad se asigna automáticamente y el stock se registra con este movimiento.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={guardarProductoRapido} className="space-y-4">
+            <div>
+              <label htmlFor="movimiento-producto-nombre" className="mb-1 block text-sm font-medium text-gray-700">Nombre</label>
+              <input
+                id="movimiento-producto-nombre"
+                required
+                autoFocus
+                value={quickProduct.nombre}
+                onChange={(event) => setQuickProduct((current) => ({ ...current, nombre: event.target.value }))}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700">Tipo de existencia</label>
+              <Select
+                value={quickProduct.codigo_existencia_sunat}
+                onValueChange={(value) => setQuickProduct((current) => ({ ...current, codigo_existencia_sunat: String(value ?? '') }))}
+                items={tiposExistencia.map((tipo) => ({ value: tipo.codigo_sunat, label: tipo.nombre }))}
+              >
+                <SelectTrigger><SelectValue placeholder="Selecciona el tipo..." /></SelectTrigger>
+                <SelectContent>
+                  {tiposExistencia.map((tipo) => (
+                    <SelectItem key={tipo.id} value={tipo.codigo_sunat}>{tipo.nombre}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">Prefijo del código</label>
+                <Select
+                  value={quickProduct.codigo_base_id}
+                  onValueChange={(value) => setQuickProduct((current) => ({
+                    ...current,
+                    codigo_base_id: String(value ?? ''),
+                    codigo_correlativo: '',
+                  }))}
+                  items={codigosBase.map((base) => ({ value: String(base.id), label: `${base.codigo} - ${base.nombre}` }))}
+                >
+                  <SelectTrigger><SelectValue placeholder="Selecciona un prefijo..." /></SelectTrigger>
+                  <SelectContent>
+                    {codigosBase.map((base) => (
+                      <SelectItem key={base.id} value={String(base.id)}>{base.codigo} - {base.nombre}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <label htmlFor="movimiento-producto-codigo" className="mb-1 block text-sm font-medium text-gray-700">Código del producto</label>
+                {quickProductBase?.es_activo ? (
+                  <div className="flex">
+                    <span className="inline-flex items-center rounded-l-lg border border-r-0 border-gray-300 bg-gray-100 px-3 font-mono text-sm text-gray-600">
+                      {quickProductBase.codigo}
+                    </span>
+                    <input
+                      id="movimiento-producto-codigo"
+                      required
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      aria-label="Correlativo numérico del código"
+                      placeholder="0000"
+                      value={quickProduct.codigo_correlativo}
+                      onChange={(event) => setQuickProduct((current) => ({ ...current, codigo_correlativo: event.target.value.replace(/\D/g, '') }))}
+                      className="min-w-0 flex-1 rounded-r-lg border border-gray-300 px-3 py-2 font-mono outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+                ) : (
+                  <input
+                    id="movimiento-producto-codigo"
+                    readOnly
+                    value={quickProductCode}
+                    placeholder="Selecciona un prefijo"
+                    className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 font-mono text-gray-600 outline-none"
+                  />
+                )}
+              </div>
+            </div>
+            <DialogFooter>
+              <button
+                type="button"
+                disabled={savingQuickProduct}
+                onClick={() => {
+                  setShowQuickProductModal(false);
+                  setQuickProductTargetIndex(null);
+                }}
+                className="inline-flex min-h-10 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingQuickProduct || tiposExistencia.length === 0 || codigosBase.length === 0}
+                className="inline-flex min-h-10 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {savingQuickProduct ? 'Guardando…' : 'Agregar y seleccionar'}
+              </button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
       {confirmDialog}

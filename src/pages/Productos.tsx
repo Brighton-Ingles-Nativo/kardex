@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { nextProductCode } from '../lib/product-codes';
 
 const normalizeProductName = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -42,21 +43,20 @@ const productNameSimilarity = (query: string, productName: string) => {
   return wordScores.reduce((total, score) => total + score, 0) / wordScores.length;
 };
 
-const nextProductCode = (prefix: string, products: any[]) => {
-  const numericSuffixes = products
-    .map((product) => String(product.codigo ?? '').trim())
-    .filter((code) => code.toUpperCase().startsWith(prefix.toUpperCase()))
-    .map((code) => code.slice(prefix.length))
-    .filter((suffix) => /^\d+$/.test(suffix));
-  const highestNumber = numericSuffixes.reduce((highest, suffix) => Math.max(highest, Number(suffix)), -1);
-  const width = Math.max(4, ...numericSuffixes.map((suffix) => suffix.length));
-  return `${prefix}${String(highestNumber + 1).padStart(width, '0')}`;
-};
-
 const defaultProductUnit = (units: any[]) =>
   units.find((unit) => String(unit.nombre).trim().toUpperCase() === 'UND')?.nombre
   ?? units[0]?.nombre
   ?? 'UND';
+
+type ProductImportDraft = {
+  id: string;
+  tipoExistenciaCodigo: string;
+  codigoBaseId: string;
+  correlativo: string;
+  codigo: string;
+  nombre: string;
+  stockActual: string;
+};
 
 export default function Productos() {
   const { hasPermiso } = useAuth();
@@ -68,6 +68,9 @@ export default function Productos() {
   const [codigosBase, setCodigosBase] = useState<any[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [showTiposModal, setShowTiposModal] = useState(false);
+  const [showImportPreview, setShowImportPreview] = useState(false);
+  const [importRows, setImportRows] = useState<ProductImportDraft[]>([]);
+  const [importingProducts, setImportingProducts] = useState(false);
   const [showNameSuggestions, setShowNameSuggestions] = useState(false);
   const [activeNameSuggestion, setActiveNameSuggestion] = useState(-1);
   const [codigoBaseId, setCodigoBaseId] = useState('');
@@ -103,6 +106,32 @@ export default function Productos() {
   const codigoCorrelativo = codigoBaseSeleccionado && formData.codigo.startsWith(codigoBaseSeleccionado.codigo)
     ? formData.codigo.slice(codigoBaseSeleccionado.codigo.length)
     : '';
+
+  const recalculateImportCodes = (rows: ProductImportDraft[]) => {
+    const reservedProducts = productos.map((product) => ({ codigo: String(product.codigo ?? '') }));
+    return rows.map((row) => {
+      const base = codigosBase.find((item) => String(item.id) === row.codigoBaseId);
+      if (!base) return { ...row, codigo: '' };
+
+      if (base.es_activo) {
+        const correlativo = row.correlativo.trim()
+          || nextProductCode(base.codigo, reservedProducts).slice(base.codigo.length);
+        const codigo = `${base.codigo}${correlativo}`;
+        reservedProducts.push({ codigo });
+        return { ...row, correlativo, codigo };
+      }
+
+      const codigo = nextProductCode(base.codigo, reservedProducts);
+      reservedProducts.push({ codigo });
+      return { ...row, correlativo: '', codigo };
+    });
+  };
+
+  const updateImportRow = (id: string, changes: Partial<ProductImportDraft>) => {
+    setImportRows((current) => recalculateImportCodes(
+      current.map((row) => row.id === id ? { ...row, ...changes } : row),
+    ));
+  };
 
   const chooseNameSuggestion = (name: string) => {
     setFormData((current) => ({ ...current, nombre: name }));
@@ -198,6 +227,11 @@ export default function Productos() {
   }, [editingId, unidades]);
 
   useEffect(() => {
+    if (editingId || codigoBaseId || codigosBase.length === 0) return;
+    setCodigoBaseId(String(codigosBase[0].id));
+  }, [codigoBaseId, codigosBase, editingId]);
+
+  useEffect(() => {
     if (editingId || !codigoBaseSeleccionado) return;
     setFormData((current) => ({
       ...current,
@@ -206,32 +240,23 @@ export default function Productos() {
   }, [codigoBaseId, codigoBaseSeleccionado, editingId, productos]);
 
   const handleDownloadTemplate = () => {
-    const wsData = [
-      {
-        Codigo: 'EJEMPLO-001',
-        Nombre: 'Producto de Ejemplo',
-        Unidad_Medida: 'UNIDAD',
-        Tipo_Mercaderia: 'MERCADERIA',
-        Stock_Minimo: 5,
-        Codigo_Sunat: '01'
-      }
-    ];
-    const ws = XLSX.utils.json_to_sheet(wsData);
-    
-    // Mejorar el ancho de las columnas
-    ws['!cols'] = [
-      { wch: 15 }, // Codigo
-      { wch: 35 }, // Nombre
-      { wch: 15 }, // Unidad_Medida
-      { wch: 18 }, // Tipo_Mercaderia
-      { wch: 15 }, // Stock_Minimo
-      { wch: 15 }  // Codigo_Sunat
-    ];
+    const defaultType = tiposExistencia.find((tipo) => tipo.codigo_sunat === '01') ?? tiposExistencia[0];
+    const automaticBase = codigosBase.find((base) => !base.es_activo);
+    const activeBase = codigosBase.find((base) => base.es_activo);
+    const exampleRows = [
+      automaticBase && [defaultType?.nombre ?? 'MERCADERIA', automaticBase.codigo, 'EJEMPLO AUTOMÁTICO - ELIMINAR', '0'],
+      activeBase && [defaultType?.nombre ?? 'MERCADERIA', activeBase.codigo, 'EJEMPLO ACTIVO - ELIMINAR', '0'],
+    ].filter((row): row is string[] => Boolean(row));
 
+    const ws = XLSX.utils.aoa_to_sheet([[
+      'Tipo_Existencia',
+      'Prefijo_Codigo',
+      'Nombre',
+      'Stock_Actual',
+    ], ...exampleRows]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Plantilla_Productos");
-    
-    XLSX.writeFile(wb, 'Plantilla_Importacion_Productos.xlsx');
+    XLSX.writeFile(wb, 'Plantilla_Importacion_Productos.csv', { bookType: 'csv' });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -353,53 +378,109 @@ export default function Productos() {
     const reader = new FileReader();
     reader.onload = async (evt) => {
       try {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
-        const wsname = wb.SheetNames[0];
-        const ws = wb.Sheets[wsname];
-        const data = XLSX.utils.sheet_to_json(ws);
-        
+        const fileData = evt.target?.result;
+        if (!fileData) throw new Error('No se pudo leer el archivo.');
+        const wb = XLSX.read(fileData, { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const data = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
         if (data.length === 0) {
-          notify('El archivo Excel está vacío.', 'info');
+          notify('El archivo no contiene filas de productos.', 'info');
           return;
         }
 
-        const productosExcel = data.map((row: any) => ({
-          codigo: String(row.Codigo || row.codigo || ''),
-          nombre: String(row.Nombre || row.nombre || ''),
-          unidad_medida: String(row.Unidad_Medida || row.Unidad || row.unidad_medida || 'UNIDAD'),
-          tipo_mercaderia: String(row.Tipo_Mercaderia || row.Tipo || row.tipo_mercaderia || 'MERCADERIA'),
-          stock_minimo: Number(row.Stock_Minimo || row.stock_minimo || 0),
-          codigo_existencia_sunat: String(row.Codigo_Sunat || row.codigo_existencia_sunat || '01')
-        })).filter(p => p.codigo && p.nombre);
+        const defaultType = tiposExistencia.find((tipo) => tipo.codigo_sunat === '01') ?? tiposExistencia[0];
+        const defaultBase = codigosBase[0];
+        const drafts = data.map((row, index): ProductImportDraft => {
+          const rawType = String(row.Tipo_Existencia ?? '').trim();
+          const type = rawType
+            ? tiposExistencia.find((option) => normalizeProductName(option.nombre) === normalizeProductName(rawType))
+            : defaultType;
+          const rawPrefix = String(row.Prefijo_Codigo ?? '').trim();
+          const base = rawPrefix
+            ? codigosBase.find((option) => option.codigo.toUpperCase() === rawPrefix.toUpperCase()
+              || normalizeProductName(option.nombre) === normalizeProductName(rawPrefix))
+            : defaultBase;
+          const rawStock = String(row.Stock_Actual ?? '').trim();
 
-        if (productosExcel.length === 0) {
-          notify('No se encontraron productos válidos. Asegúrate de que las columnas tengan los títulos "Codigo" y "Nombre".', 'error');
-          return;
-        }
-
-        const res = await authFetch('/api/productos/bulk', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ productos: productosExcel })
+          return {
+            id: `${Date.now()}-${index}`,
+            tipoExistenciaCodigo: type?.codigo_sunat ?? '',
+            codigoBaseId: base ? String(base.id) : '',
+            correlativo: '',
+            codigo: '',
+            nombre: String(row.Nombre ?? '').trim(),
+            stockActual: rawStock || '0',
+          };
         });
 
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || 'Error en el servidor durante la importación');
-        }
-        const result = await res.json();
-        
-        notify(`¡Éxito! Se cargaron/actualizaron ${result.count} productos de forma masiva.`, 'success');
-        fetchProductos();
-        fetchUnidades();
-        fetchTiposExistencia();
+        setImportRows(recalculateImportCodes(drafts));
+        setShowImportPreview(true);
       } catch (error: any) {
         notify('Error procesando archivo: ' + error.message, 'error');
+      } finally {
+        if (fileInputRef.current) fileInputRef.current.value = '';
       }
-      if (fileInputRef.current) fileInputRef.current.value = '';
     };
-    reader.readAsBinaryString(file);
+    reader.readAsArrayBuffer(file);
+  };
+
+  const handleConfirmImport = async () => {
+    if (importRows.length === 0) return;
+
+    const productosAImportar: Array<{
+      codigo_base_id: number;
+      codigo_correlativo?: string;
+      nombre: string;
+      stock_actual: number;
+      codigo_existencia_sunat: string;
+    }> = [];
+    const codigosDeLaCarga = new Set<string>();
+    for (const [index, row] of importRows.entries()) {
+      const fila = index + 1;
+      const base = codigosBase.find((item) => String(item.id) === row.codigoBaseId);
+      const tipo = tiposExistencia.find((item) => item.codigo_sunat === row.tipoExistenciaCodigo);
+      if (!base) return notify(`Fila ${fila}: selecciona un prefijo de código.`, 'error');
+      if (!tipo) return notify(`Fila ${fila}: selecciona un tipo de existencia.`, 'error');
+      if (!row.nombre.trim()) return notify(`Fila ${fila}: ingresa el nombre del producto.`, 'error');
+      if (row.stockActual.trim() === '' || !Number.isFinite(Number(row.stockActual)) || Number(row.stockActual) < 0) {
+        return notify(`Fila ${fila}: ingresa un stock actual igual o mayor que cero.`, 'error');
+      }
+      if (base.es_activo && !/^\d+$/.test(row.correlativo)) {
+        return notify(`Fila ${fila}: ingresa solo números en el correlativo del activo.`, 'error');
+      }
+      if (codigosDeLaCarga.has(row.codigo)) {
+        return notify(`Fila ${fila}: el código ${row.codigo} está repetido en la carga.`, 'error');
+      }
+
+      codigosDeLaCarga.add(row.codigo);
+      productosAImportar.push({
+        codigo_base_id: Number(row.codigoBaseId),
+        codigo_correlativo: base.es_activo ? row.correlativo : undefined,
+        nombre: row.nombre.trim(),
+        stock_actual: Number(row.stockActual),
+        codigo_existencia_sunat: tipo.codigo_sunat,
+      });
+    }
+
+    setImportingProducts(true);
+    try {
+      const res = await authFetch('/api/productos/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productos: productosAImportar }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.error || 'No se pudo importar la lista de productos.');
+
+      setShowImportPreview(false);
+      setImportRows([]);
+      notify(`Importación completada: ${result.creados} productos creados y ${result.actualizados} actualizados.`, 'success');
+      fetchProductos();
+    } catch (error: any) {
+      notify(error.message || 'Error al importar productos.', 'error');
+    } finally {
+      setImportingProducts(false);
+    }
   };
 
   const filteredProductos = productos.filter(prod => 
@@ -417,14 +498,14 @@ export default function Productos() {
               <button 
                 onClick={handleDownloadTemplate}
                 className="bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg flex items-center text-sm font-medium transition-colors shadow-sm"
-                title="Descargar Plantilla Excel"
+                title="Descargar plantilla CSV"
               >
                 <Download className="w-4 h-4 mr-2" />
                 Plantilla
               </button>
               <input 
                 type="file" 
-                accept=".xlsx, .xls" 
+                accept=".csv, .xlsx, .xls" 
                 className="hidden" 
                 ref={fileInputRef} 
                 onChange={handleFileUpload} 
@@ -434,7 +515,7 @@ export default function Productos() {
                 className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg flex items-center text-sm font-medium transition-colors shadow-sm"
               >
                 <Upload className="w-4 h-4 mr-2" />
-                Importar Excel
+                Importar archivo
               </button>
               <button 
                 onClick={() => setShowModal(true)}
@@ -533,16 +614,16 @@ export default function Productos() {
                       setFormData({...formData, codigo_existencia_sunat: val, tipo_mercaderia: tipoObj ? tipoObj.nombre : 'MERCADERIA'});
                     }}
                     items={tiposExistencia.length > 0
-                      ? tiposExistencia.map(tipo => ({ value: tipo.codigo_sunat, label: `${tipo.codigo_sunat} - ${tipo.nombre}` }))
-                      : [{ value: '01', label: '01 - MERCADERIA' }]}
+                      ? tiposExistencia.map(tipo => ({ value: tipo.codigo_sunat, label: tipo.nombre }))
+                      : [{ value: '01', label: 'MERCADERIA' }]}
                   >
                     <SelectTrigger id="producto-existencia-select"><SelectValue placeholder="Seleccione tipo..." /></SelectTrigger>
                     <SelectContent>
                     {tiposExistencia.map(t => (
-                        <SelectItem key={t.id} value={t.codigo_sunat}>{t.codigo_sunat} - {t.nombre}</SelectItem>
+                        <SelectItem key={t.id} value={t.codigo_sunat}>{t.nombre}</SelectItem>
                     ))}
                     {tiposExistencia.length === 0 && (
-                        <SelectItem value="01">01 - MERCADERIA</SelectItem>
+                        <SelectItem value="01">MERCADERIA</SelectItem>
                     )}
                     </SelectContent>
                   </Select>
@@ -672,7 +753,7 @@ export default function Productos() {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Stock actual</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Stock</label>
                 <input 
                   required type="number" min="0" step="0.01"
                   value={formData.stock_actual} onChange={e => setFormData({...formData, stock_actual: e.target.value})}
@@ -695,6 +776,180 @@ export default function Productos() {
               </DialogFooter>
             </form>
           </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={showImportPreview}
+        onOpenChange={(open) => {
+          if (!open && !importingProducts) {
+            setShowImportPreview(false);
+            setImportRows([]);
+          }
+        }}
+      >
+        <DialogContent className="w-[96vw] max-w-[96vw]">
+          <DialogHeader>
+            <DialogTitle>Revisar productos para importar</DialogTitle>
+            <DialogDescription>
+              Revisa o modifica cada fila antes de guardarla. La unidad se asigna automáticamente.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
+            <span>{importRows.length} productos en la carga</span>
+            <span>Si el código ya existe, se actualizarán sus datos.</span>
+          </div>
+          <div className="max-h-[60vh] overflow-auto rounded-lg border border-gray-200">
+            <table className="min-w-[1050px] w-full divide-y divide-gray-200 text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-3 py-3">Tipo de existencia</th>
+                  <th className="px-3 py-3">Prefijo</th>
+                  <th className="px-3 py-3">Código</th>
+                  <th className="px-3 py-3">Nombre</th>
+                  <th className="px-3 py-3">Stock actual</th>
+                  <th className="px-3 py-3">Fila</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 bg-white">
+                {importRows.map((row, index) => {
+                  const base = codigosBase.find((item) => String(item.id) === row.codigoBaseId);
+                  const existingProduct = productos.find((product) =>
+                    String(product.codigo ?? '').toUpperCase() === row.codigo.toUpperCase()
+                  );
+
+                  return (
+                    <tr key={row.id} className="align-top">
+                      <td className="min-w-52 px-3 py-3">
+                        <Select
+                          value={row.tipoExistenciaCodigo}
+                          onValueChange={(value) => updateImportRow(row.id, { tipoExistenciaCodigo: String(value ?? '') })}
+                          items={tiposExistencia.map((tipo) => ({ value: tipo.codigo_sunat, label: tipo.nombre }))}
+                        >
+                          <SelectTrigger aria-label={`Tipo de existencia, fila ${index + 1}`}>
+                            <SelectValue placeholder="Selecciona tipo" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {tiposExistencia.map((tipo) => (
+                              <SelectItem key={tipo.id} value={tipo.codigo_sunat}>{tipo.nombre}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </td>
+                      <td className="min-w-56 px-3 py-3">
+                        <Select
+                          value={row.codigoBaseId}
+                          onValueChange={(value) => updateImportRow(row.id, {
+                            codigoBaseId: String(value ?? ''),
+                            correlativo: '',
+                          })}
+                          items={codigosBase.map((item) => ({
+                            value: String(item.id),
+                            label: `${item.codigo} - ${item.nombre}`,
+                          }))}
+                        >
+                          <SelectTrigger aria-label={`Prefijo del código, fila ${index + 1}`}>
+                            <SelectValue placeholder="Selecciona prefijo" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {codigosBase.map((item) => (
+                              <SelectItem key={item.id} value={String(item.id)}>{item.codigo} - {item.nombre}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </td>
+                      <td className="min-w-44 px-3 py-3">
+                        {base?.es_activo ? (
+                          <div className="flex">
+                            <span className="inline-flex items-center rounded-l-lg border border-r-0 border-gray-300 bg-gray-100 px-2 font-mono text-xs text-gray-600">
+                              {base.codigo}
+                            </span>
+                            <input
+                              aria-label={`Correlativo del activo, fila ${index + 1}`}
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              value={row.correlativo}
+                              onChange={(event) => updateImportRow(row.id, {
+                                correlativo: event.target.value.replace(/\D/g, ''),
+                              })}
+                              className="min-w-0 w-full rounded-r-lg border border-gray-300 px-2 py-2 font-mono text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                            />
+                          </div>
+                        ) : (
+                          <input
+                            aria-label={`Código generado, fila ${index + 1}`}
+                            readOnly
+                            value={row.codigo}
+                            placeholder={base ? 'Generando...' : 'Selecciona prefijo'}
+                            className="w-full rounded-lg border border-gray-300 bg-gray-50 px-2 py-2 font-mono text-sm text-gray-600"
+                          />
+                        )}
+                        {existingProduct && (
+                          <p className="mt-1 text-xs text-amber-700">Existe y se actualizará.</p>
+                        )}
+                      </td>
+                      <td className="min-w-64 px-3 py-3">
+                        <input
+                          aria-label={`Nombre del producto, fila ${index + 1}`}
+                          type="text"
+                          value={row.nombre}
+                          onChange={(event) => updateImportRow(row.id, { nombre: event.target.value })}
+                          className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                        />
+                      </td>
+                      <td className="min-w-32 px-3 py-3">
+                        <input
+                          aria-label={`Stock actual, fila ${index + 1}`}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={row.stockActual}
+                          onChange={(event) => updateImportRow(row.id, { stockActual: event.target.value })}
+                          className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                        />
+                      </td>
+                      <td className="px-3 py-3">
+                        <button
+                          type="button"
+                          onClick={() => setImportRows((current) => recalculateImportCodes(current.filter((item) => item.id !== row.id)))}
+                          aria-label={`Quitar fila ${index + 1}`}
+                          title="Quitar de la importación"
+                          className="inline-flex size-9 items-center justify-center rounded-lg border border-gray-300 text-gray-500 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {importRows.length === 0 && (
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-500">No hay filas para importar.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <DialogFooter>
+            <button
+              type="button"
+              disabled={importingProducts}
+              onClick={() => {
+                setShowImportPreview(false);
+                setImportRows([]);
+              }}
+              className="inline-flex min-h-10 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={importingProducts || importRows.length === 0}
+              onClick={handleConfirmImport}
+              className="inline-flex min-h-10 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {importingProducts ? 'Importando...' : `Importar ${importRows.length} productos`}
+            </button>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
 
       <ManageOptionsModal
