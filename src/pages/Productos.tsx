@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { nextProductCode } from '../lib/product-codes';
 
 const normalizeProductName = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -40,17 +41,6 @@ const productNameSimilarity = (query: string, productName: string) => {
     ...productWords.map((productWord) => textSimilarity(queryWord, productWord.slice(0, queryWord.length))),
   ));
   return wordScores.reduce((total, score) => total + score, 0) / wordScores.length;
-};
-
-const nextProductCode = (prefix: string, products: any[]) => {
-  const numericSuffixes = products
-    .map((product) => String(product.codigo ?? '').trim())
-    .filter((code) => code.toUpperCase().startsWith(prefix.toUpperCase()))
-    .map((code) => code.slice(prefix.length))
-    .filter((suffix) => /^\d+$/.test(suffix));
-  const highestNumber = numericSuffixes.reduce((highest, suffix) => Math.max(highest, Number(suffix)), -1);
-  const width = Math.max(4, ...numericSuffixes.map((suffix) => suffix.length));
-  return `${prefix}${String(highestNumber + 1).padStart(width, '0')}`;
 };
 
 const defaultProductUnit = (units: any[]) =>

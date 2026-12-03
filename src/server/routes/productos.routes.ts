@@ -193,7 +193,7 @@ router.get('/productos', checkPermiso('productos', 'ver'), async (req, res) => {
   try { return res.json(toApiShape(await prisma.producto.findMany({ where: { empresaId: req.empresaId! }, orderBy: { id: 'desc' } }))); }
   catch (error) { return res.status(500).json({ error: String(error) }); }
 });
-router.post('/productos', checkPermiso('productos', 'crear'), async (req, res) => {
+const createProduct = async (req: any, res: any) => {
   const empresaId = req.empresaId!;
   const codigoBaseId = parseId(String(req.body?.codigo_base_id ?? ''));
   const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim() : '';
@@ -246,7 +246,9 @@ router.post('/productos', checkPermiso('productos', 'crear'), async (req, res) =
     if (isUniqueConstraintError(error)) return res.status(409).json({ error: 'Ese código de producto ya existe.' });
     return res.status(500).json({ error: String(error) });
   }
-});
+};
+router.post('/productos', checkPermiso('productos', 'crear'), createProduct);
+router.post('/movimientos/productos', checkPermiso('movimientos', 'crear'), createProduct);
 router.post('/productos/bulk', checkPermiso('productos', 'crear'), async (req, res) => {
   const productos = req.body?.productos;
   if (!Array.isArray(productos) || productos.length === 0) {

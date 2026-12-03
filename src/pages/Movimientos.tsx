@@ -5,7 +5,9 @@ import * as XLSX from 'xlsx';
 import SearchableSelect from '../components/SearchableSelect';
 import ManageOptionsModal from '../components/ManageOptionsModal';
 import { useAuth, authFetch } from '../contexts/AuthContext';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { nextProductCode } from '../lib/product-codes';
 import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
 
@@ -56,6 +58,8 @@ export default function Movimientos() {
       : hasPermiso('movimientos', 'crear') ? 'REGISTRAR' : 'HISTORIAL',
   );
   const [productos, setProductos] = useState<any[]>([]);
+  const [tiposExistencia, setTiposExistencia] = useState<any[]>([]);
+  const [codigosBase, setCodigosBase] = useState<any[]>([]);
   const [terceros, setTerceros] = useState<any[]>([]);
   const [areas, setAreas] = useState<any[]>([]);
   const [proyectos, setProyectos] = useState<any[]>([]);
@@ -75,6 +79,10 @@ export default function Movimientos() {
   } | null>(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [isViewOnlyPrint, setIsViewOnlyPrint] = useState(false);
+  const [showQuickProductModal, setShowQuickProductModal] = useState(false);
+  const [quickProductTargetIndex, setQuickProductTargetIndex] = useState<number | null>(null);
+  const [savingQuickProduct, setSavingQuickProduct] = useState(false);
+  const [quickProduct, setQuickProduct] = useState({ nombre: '', codigo_existencia_sunat: '', codigo_base_id: '', codigo_correlativo: '' });
 
   const initialDetalle = {
     producto_id: '',
@@ -106,6 +114,13 @@ export default function Movimientos() {
     tipo_cambio: '1.00',
     detalles: [{ ...initialDetalle }]
   };
+
+  const quickProductBase = codigosBase.find((base) => String(base.id) === quickProduct.codigo_base_id);
+  const quickProductCode = quickProductBase
+    ? quickProductBase.es_activo
+      ? `${quickProductBase.codigo}${quickProduct.codigo_correlativo}`
+      : nextProductCode(quickProductBase.codigo, productos)
+    : '';
 
   const [formData, setFormData] = useState(initialForm);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -418,6 +433,12 @@ export default function Movimientos() {
     authFetch('/api/productos')
       .then(res => res.json())
       .then(data => setProductos(data));
+    authFetch('/api/tipos-existencia')
+      .then(res => res.json())
+      .then(data => setTiposExistencia(Array.isArray(data) ? data : []));
+    authFetch('/api/codigos-producto')
+      .then(res => res.json())
+      .then(data => setCodigosBase(Array.isArray(data) ? data.filter((base: any) => base.estado === true) : []));
     authFetch('/api/terceros')
       .then(res => res.json())
       .then(data => setTerceros(data));
@@ -696,6 +717,61 @@ export default function Movimientos() {
 
     newDetalles[index] = { ...newDetalles[index], [field]: newValue };
     setFormData({ ...formData, detalles: newDetalles });
+  };
+
+  const abrirAltaRapidaProducto = (index: number, nombre: string) => {
+    const tipoPredeterminado = tiposExistencia.find((tipo) => tipo.codigo_sunat === '01') ?? tiposExistencia[0];
+    const codigoBasePredeterminado = codigosBase[0];
+    setQuickProductTargetIndex(index);
+    setQuickProduct({
+      nombre,
+      codigo_existencia_sunat: tipoPredeterminado?.codigo_sunat ?? '',
+      codigo_base_id: codigoBasePredeterminado ? String(codigoBasePredeterminado.id) : '',
+      codigo_correlativo: '',
+    });
+    setShowQuickProductModal(true);
+  };
+
+  const guardarProductoRapido = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const tipoExistencia = tiposExistencia.find((tipo) => tipo.codigo_sunat === quickProduct.codigo_existencia_sunat);
+    if (!quickProductBase || !tipoExistencia) {
+      notify('Selecciona el tipo de existencia y el prefijo del código.', 'error');
+      return;
+    }
+    if (quickProductBase.es_activo && !/^\d+$/.test(quickProduct.codigo_correlativo.trim())) {
+      notify('El código de un activo debe contener solo números después del prefijo.', 'error');
+      return;
+    }
+
+    setSavingQuickProduct(true);
+    try {
+      const response = await authFetch('/api/movimientos/productos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nombre: quickProduct.nombre.trim(),
+          codigo_base_id: Number(quickProduct.codigo_base_id),
+          codigo_correlativo: quickProductBase.es_activo ? quickProduct.codigo_correlativo.trim() : undefined,
+          codigo_existencia_sunat: tipoExistencia.codigo_sunat,
+          tipo_mercaderia: tipoExistencia.nombre,
+          stock_actual: 0,
+        }),
+      });
+      const product = await response.json();
+      if (!response.ok) throw new Error(product?.error || 'No se pudo crear el producto.');
+      if (quickProductTargetIndex !== null) {
+        setProductos((current) => [product, ...current.filter((item) => item.id !== product.id)]);
+        actualizarDetalle(quickProductTargetIndex, 'producto_id', String(product.id));
+      }
+      setShowQuickProductModal(false);
+      setQuickProductTargetIndex(null);
+      notify(`Producto ${product.codigo} agregado y seleccionado en el detalle.`, 'success');
+    } catch (error: any) {
+      notify(error.message || 'No se pudo crear el producto.', 'error');
+    } finally {
+      setSavingQuickProduct(false);
+    }
   };
 
   const handleAddOption = async (name: string) => {
@@ -1030,11 +1106,15 @@ export default function Movimientos() {
                       <SearchableSelect
                         value={detalle.producto_id}
                         onChange={val => actualizarDetalle(index, 'producto_id', val)}
+                        onCreateOption={hasPermiso('movimientos', 'crear') && formData.tipo_operacion !== 'SALIDA' && tiposExistencia.length > 0 && codigosBase.length > 0
+                          ? (nombre) => abrirAltaRapidaProducto(index, nombre)
+                          : undefined}
                         options={productos.map(p => ({
                           value: p.id,
                           label: p.nombre,
                           sublabel: p.codigo
                         }))}
+                        initialOptionsLimit={5}
                         placeholder="Seleccione..."
                         required
                       />
@@ -1690,6 +1770,122 @@ export default function Movimientos() {
                 </button>
               )}
             </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={showQuickProductModal}
+        onOpenChange={(open) => {
+          if (!open && !savingQuickProduct) {
+            setShowQuickProductModal(false);
+            setQuickProductTargetIndex(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Agregar producto al catálogo</DialogTitle>
+            <DialogDescription>
+              Completa los datos básicos. La unidad se asigna automáticamente y el stock se registra con este movimiento.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={guardarProductoRapido} className="space-y-4">
+            <div>
+              <label htmlFor="movimiento-producto-nombre" className="mb-1 block text-sm font-medium text-gray-700">Nombre</label>
+              <input
+                id="movimiento-producto-nombre"
+                required
+                autoFocus
+                value={quickProduct.nombre}
+                onChange={(event) => setQuickProduct((current) => ({ ...current, nombre: event.target.value }))}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700">Tipo de existencia</label>
+              <Select
+                value={quickProduct.codigo_existencia_sunat}
+                onValueChange={(value) => setQuickProduct((current) => ({ ...current, codigo_existencia_sunat: String(value ?? '') }))}
+                items={tiposExistencia.map((tipo) => ({ value: tipo.codigo_sunat, label: tipo.nombre }))}
+              >
+                <SelectTrigger><SelectValue placeholder="Selecciona el tipo..." /></SelectTrigger>
+                <SelectContent>
+                  {tiposExistencia.map((tipo) => (
+                    <SelectItem key={tipo.id} value={tipo.codigo_sunat}>{tipo.nombre}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-gray-700">Prefijo del código</label>
+                <Select
+                  value={quickProduct.codigo_base_id}
+                  onValueChange={(value) => setQuickProduct((current) => ({
+                    ...current,
+                    codigo_base_id: String(value ?? ''),
+                    codigo_correlativo: '',
+                  }))}
+                  items={codigosBase.map((base) => ({ value: String(base.id), label: `${base.codigo} - ${base.nombre}` }))}
+                >
+                  <SelectTrigger><SelectValue placeholder="Selecciona un prefijo..." /></SelectTrigger>
+                  <SelectContent>
+                    {codigosBase.map((base) => (
+                      <SelectItem key={base.id} value={String(base.id)}>{base.codigo} - {base.nombre}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <label htmlFor="movimiento-producto-codigo" className="mb-1 block text-sm font-medium text-gray-700">Código del producto</label>
+                {quickProductBase?.es_activo ? (
+                  <div className="flex">
+                    <span className="inline-flex items-center rounded-l-lg border border-r-0 border-gray-300 bg-gray-100 px-3 font-mono text-sm text-gray-600">
+                      {quickProductBase.codigo}
+                    </span>
+                    <input
+                      id="movimiento-producto-codigo"
+                      required
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      aria-label="Correlativo numérico del código"
+                      placeholder="0000"
+                      value={quickProduct.codigo_correlativo}
+                      onChange={(event) => setQuickProduct((current) => ({ ...current, codigo_correlativo: event.target.value.replace(/\D/g, '') }))}
+                      className="min-w-0 flex-1 rounded-r-lg border border-gray-300 px-3 py-2 font-mono outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+                ) : (
+                  <input
+                    id="movimiento-producto-codigo"
+                    readOnly
+                    value={quickProductCode}
+                    placeholder="Selecciona un prefijo"
+                    className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 font-mono text-gray-600 outline-none"
+                  />
+                )}
+              </div>
+            </div>
+            <DialogFooter>
+              <button
+                type="button"
+                disabled={savingQuickProduct}
+                onClick={() => {
+                  setShowQuickProductModal(false);
+                  setQuickProductTargetIndex(null);
+                }}
+                className="inline-flex min-h-10 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={savingQuickProduct || tiposExistencia.length === 0 || codigosBase.length === 0}
+                className="inline-flex min-h-10 items-center justify-center rounded-md bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {savingQuickProduct ? 'Guardando…' : 'Agregar y seleccionar'}
+              </button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
       {confirmDialog}
