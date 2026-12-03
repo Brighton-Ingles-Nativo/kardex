@@ -1,7 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { prisma } from './prisma.js';
-import { hashSessionToken, SESSION_COOKIE_NAME } from './middleware/auth.js';
+import { hashSessionToken, renewSessionActivity, SESSION_COOKIE_NAME, SESSION_TOUCH_INTERVAL_MS } from './middleware/auth.js';
 import { listStockAlerts, queueStockAlertEvaluation, startStockAlerts } from './services/stock-alerts.service.js';
 
 export type RealtimeResource = 'productos' | 'movimientos' | 'alertas-stock';
@@ -28,9 +28,10 @@ async function hasCurrentAccess(socket: Pick<Socket, 'data'>, resource: Realtime
   if (!membership?.activo || !membership.empresa.activo) return false;
   const admin = membership.roles.some(({ rol }) => rol.nombre === 'SUPER_ADMIN');
   const permissions = membership.roles.flatMap(({ rol }) => rol.rolPermisos.map(({ permiso }) => `${permiso.modulo}:${permiso.accion}`));
-  if (admin) return true;
-  if (resource === 'alertas-stock') return permissions.includes('productos:ver');
-  return permissions.includes(`${resource}:ver`) || permissions.includes('dashboard:ver');
+  const allowed = admin || (resource === 'alertas-stock'
+    ? permissions.includes('productos:ver')
+    : permissions.includes(`${resource}:ver`) || permissions.includes('dashboard:ver'));
+  return allowed && Boolean(await renewSessionActivity(session));
 }
 
 async function publishToResource(empresaId: number, resource: RealtimeResource, event: string, payload: unknown) {
@@ -124,6 +125,7 @@ export function initializeRealtime(
       if (isSuperAdmin || canReadDashboard || permissions.has('movimientos:ver')) allowedResources.push('movimientos');
       if (isSuperAdmin || permissions.has('productos:ver')) allowedResources.push('alertas-stock');
       if (allowedResources.length === 0) return next(connectionError('Sin permiso para recibir actualizaciones'));
+      if (!await renewSessionActivity(session)) return next(connectionError('Sesión inválida o expirada'));
 
       socket.data.sessionId = session.id;
       socket.data.empresaId = empresaId;
@@ -138,6 +140,21 @@ export function initializeRealtime(
   });
 
   io.on('connection', (socket: Socket) => {
+    let lastActivityCheck = Date.now();
+    const onPacket = (packet: { type: string }) => {
+      if (packet.type !== 'pong' || Date.now() - lastActivityCheck < SESSION_TOUCH_INTERVAL_MS) return;
+      lastActivityCheck = Date.now();
+      // Reuse the existing WebSocket heartbeat; no polling or additional client requests.
+      void (async () => {
+        const session = await prisma.userSession.findUnique({
+          where: { id: socket.data.sessionId },
+          include: { usuario: { select: { activo: true } } },
+        });
+        if (!session || !session.usuario.activo || !await renewSessionActivity(session)) socket.disconnect(true);
+      })().catch((error) => console.error('No se pudo renovar la sesión del socket:', error));
+    };
+    socket.conn.on('packet', onPacket);
+    socket.once('disconnect', () => socket.conn.off('packet', onPacket));
     socket.on('realtime:subscribe', async (
       requested: unknown,
       acknowledge?: (response: { ok: boolean; resources?: RealtimeResource[]; error?: string }) => void,

@@ -217,8 +217,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const retryConnection = () => { if (sessionError) void loadUser(); };
+    const restoreOnReturn = () => { if (document.visibilityState === 'visible') void loadUser(); };
     window.addEventListener('online', retryConnection);
-    return () => window.removeEventListener('online', retryConnection);
+    document.addEventListener('visibilitychange', restoreOnReturn);
+    return () => {
+      window.removeEventListener('online', retryConnection);
+      document.removeEventListener('visibilitychange', restoreOnReturn);
+    };
   }, [loadUser, sessionError]);
 
   const login = async (email: string, password: string) => {

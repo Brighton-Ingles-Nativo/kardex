@@ -13,7 +13,7 @@ declare global {
 
 export const SESSION_COOKIE_NAME = 'kardex_session';
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const SESSION_TOUCH_INTERVAL_MS = 15 * 60 * 1000;
+export const SESSION_TOUCH_INTERVAL_MS = 15 * 60 * 1000;
 
 type SessionTransport = 'cookie' | 'bearer';
 
@@ -70,6 +70,21 @@ export function createSessionToken(): string {
 
 export function hashSessionToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
+}
+
+/** Renew an authenticated session without replacing its opaque credential. */
+export async function renewSessionActivity(
+  session: { id: number; expiraEn: Date; ultimoUsoEn: Date },
+  now = new Date(),
+): Promise<Date | null> {
+  if (session.expiraEn.getTime() <= now.getTime()) return null;
+  if (now.getTime() - session.ultimoUsoEn.getTime() < SESSION_TOUCH_INTERVAL_MS) return session.expiraEn;
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+  const result = await prisma.userSession.updateMany({
+    where: { id: session.id, expiraEn: { gt: now }, usuario: { activo: true } },
+    data: { expiraEn: expiresAt, ultimoUsoEn: now },
+  });
+  return result.count > 0 ? expiresAt : null;
 }
 
 export function createCsrfToken(): string {
@@ -136,16 +151,10 @@ export const verifySession = async (req: AuthRequest, res: Response, next: NextF
 
     // Keep a 30-day idle window while limiting writes to one per 15 minutes.
     const now = new Date();
-    if (now.getTime() - session.ultimoUsoEn.getTime() >= SESSION_TOUCH_INTERVAL_MS) {
-      const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
-      const renewed = await prisma.userSession.updateMany({
-        where: { id: session.id, expiraEn: { gt: now } },
-        data: { expiraEn: expiresAt, ultimoUsoEn: now },
-      });
-      if (renewed.count === 0) return res.status(401).json({ error: 'Sesión expirada', code: 'SESSION_EXPIRED' });
-      if (credential.transport === 'cookie') {
-        setSessionCookie(res, credential.token);
-      }
+    const expiresAt = await renewSessionActivity(session, now);
+    if (!expiresAt) return res.status(401).json({ error: 'Sesión expirada', code: 'SESSION_EXPIRED' });
+    if (credential.transport === 'cookie' && now.getTime() - session.ultimoUsoEn.getTime() >= SESSION_TOUCH_INTERVAL_MS) {
+      setSessionCookie(res, credential.token);
     }
 
     req.usuario = {
