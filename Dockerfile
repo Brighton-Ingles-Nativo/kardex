@@ -19,7 +19,7 @@ RUN DATABASE_URL="postgresql://build:build@localhost:5432/build" npm run db:gene
 
 FROM node:22-bookworm-slim AS runtime
 
-ARG IMPORTAR_DATOS=true
+ARG IMPORTAR_DATOS=false
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
