@@ -8,6 +8,7 @@ dist
 build
 coverage
 uploads
+uploads/empresas/*/comprobantes/
 .local-postgres
 *.log
 .DS_Store
