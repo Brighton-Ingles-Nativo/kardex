@@ -2,12 +2,12 @@
 -- PostgreSQL database dump
 --
 
-\restrict IaZZJeca2egMCW8c1Bk1HGsEZTlJ7IpOnq7MUZacvXfVb3524pfC51uJYNLjEq7
+\restrict QEgd2eP3STujjKT1dCbrBU0iULkjh2lhc4u1cv9Lavm3HPcgvL6OhxjI3ivVYQb
 
 -- Dumped from database version 18.3
 -- Dumped by pg_dump version 18.3
 
--- Started on 2026-12-04 15:36:52
+-- Started on 2026-12-10 18:31:00
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -2528,6 +2528,7 @@ COPY public.kardex (id, producto_id, movimiento_detalle_id, fecha, tipo_operacio
 1425	900	1484	2026-12-02 16:50:20.411862	SALIDA	-3	2.2881	-6.8643	5	2.2881	11.4405
 1426	40	1485	2026-12-04 09:25:30.537826	SALIDA	-1	0	0	2	0	0
 1427	86	1486	2026-12-04 09:26:38.911439	SALIDA	-6	0.98304	-5.89824	7	0.98304	6.88128
+1428	86	1487	2026-12-10 15:08:19.782065	SALIDA	-6	0.98304	-5.89824	1	0.98304	0.98304
 \.
 
 
@@ -2844,6 +2845,7 @@ COPY public.movimientos_cabecera (id, fecha, tipo_operacion, tipo_comprobante, n
 305	2026-12-02 16:50:20.411862	SALIDA	00	0000001006	2/12/2026 PAÑOS PARA PROYECTOS	481	CONFIRMADO	PEN	1	2026	08	11	3	86	\N	4
 306	2026-12-04 09:25:30.537826	SALIDA	00	0000001015	3/12/2026 SILICONA PARA RRHH	509	CONFIRMADO	PEN	1	2026	08	4	3	18	\N	4
 307	2026-12-04 09:26:38.911439	SALIDA	00	0000001019	PAPEL HIGIENICO PARA BAÑOS - PROVISIONAL	556	CONFIRMADO	PEN	1	2026	08	10	3	8	\N	4
+308	2026-12-10 15:08:19.782065	SALIDA	00	0000001019	10/12/2026 OFICINAS PDR	556	CONFIRMADO	PEN	1	2026	08	10	3	8	\N	4
 \.
 
 
@@ -4278,6 +4280,7 @@ COPY public.movimientos_detalle (id, cabecera_id, producto_id, cantidad, precio_
 1484	305	900	3	2.2881	0	18	2.2881	6.8643
 1485	306	40	1	0	0	18	0	0
 1486	307	86	6	0.983	0	18	0.983	5.898
+1487	308	86	6	0.983	0	18	0.983	5.898
 \.
 
 
@@ -4478,7 +4481,6 @@ COPY public.productos (id, codigo, nombre, unidad_medida, tipo_mercaderia, stock
 82	UTL00005	LUSTRAMUEBLES PREMIO	UND	UTILES DE LIMPIEZA	4	0	0	01
 1553	UTE00114	REGLA METÁLICA DE 30 CM	UND	UTILES DE ESCRITORIO	0	3.8136	0	22
 1565	UTE00115	SEPARADOR DE 12 COLORES A4 ARTESCO	UND	UTILES DE ESCRITORIO	0	5.2542	0	06
-86	UTL00009	PAPEL HIGIENICO CHICO IDEAL	UND	UTILES DE LIMPIEZA	7	0.98304	0	01
 19	UTE00018	PLUMON FABER CASTELL 123 P/PIZARRA JUMBO VERDE	UND	UTILES DE ESCRITORIO	4	2.03392	0	01
 10	UTE00009	CORRECTOR VINIFAN T/LAPICERO (9ML)	UND	UTILES DE ESCRITORIO	2	0.9746	0	01
 992	INF00052	CARGADOR SAMSUNG ADAPTER ATADS30JBS ENTRADA ANTIGUA MICROUSB	UND	INFORMÁTICA O IT	1	0	0	01
@@ -4493,6 +4495,7 @@ COPY public.productos (id, codigo, nombre, unidad_medida, tipo_mercaderia, stock
 1038	DEC00016	LAMPARA DE PIE TIPO TRIPODE ACTIVO N° 000544	UND	DECORACIÓN Y ACABADOS	1	0	0	01
 92	UTL00015	BALDE AMARILLO CON CERA	UND	UTILES DE LIMPIEZA	1	0	0	01
 733	UTL01002	BOLSAS DE POLIETILENO CONDOR 20X30 (100 U X PQT) MEDIANAS	PQT	UTILES DE LIMPIEZA	1	0	0	01
+86	UTL00009	PAPEL HIGIENICO CHICO IDEAL	UND	UTILES DE LIMPIEZA	1	0.98304	0	01
 1064	HER00020	THINNER LOSARO X LITRO	UND	HERRAMIENTAS Y FERRETERÍA	0	10.1695	0	14
 13	UTE00012	RESALTADOR FABER CASTELL 48 NARANJA	UND	UTILES DE ESCRITORIO	6	1.4527714	0	01
 1070	ELC00039	TOMA SOBREPONER BTICINO	UND	ELECTRICIDAD E ILUMINACIÓN	0	18.6441	0	17
@@ -6060,8 +6063,8 @@ COPY public.usuario_roles (usuario_id, rol_id) FROM stdin;
 --
 
 COPY public.usuarios (id, nombre, email, password_hash, activo, creado_en, ultimo_login) FROM stdin;
-4	Juan Quispe	logistica@palmadelrioinmobiliaria.org	$2b$10$guR6EXHSHjELrC62FzHB7usRM4ZOGunwLuwpx5EJJfGlFnk5Bispy	t	2026-05-20 14:34:32.126791	2026-12-04 14:39:11.54875
-1	Administrador	admin@kardex.com	$2b$10$kYGNk2zkSVJ4QOaDssiWC.niPebuh6sR5GEGGYOnXbdeaj00fVJpq	t	2026-05-06 23:42:30.080065	2026-11-18 15:54:31.702851
+1	Administrador	admin@kardex.com	$2b$10$kYGNk2zkSVJ4QOaDssiWC.niPebuh6sR5GEGGYOnXbdeaj00fVJpq	t	2026-05-06 23:42:30.080065	2026-12-07 10:05:25.236452
+4	Juan Quispe	logistica@palmadelrioinmobiliaria.org	$2b$10$guR6EXHSHjELrC62FzHB7usRM4ZOGunwLuwpx5EJJfGlFnk5Bispy	t	2026-05-20 14:34:32.126791	2026-12-10 17:38:26.927535
 \.
 
 
@@ -6089,7 +6092,7 @@ SELECT pg_catalog.setval('public.centros_costo_id_seq', 167, true);
 -- Name: kardex_id_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
 --
 
-SELECT pg_catalog.setval('public.kardex_id_seq', 1427, true);
+SELECT pg_catalog.setval('public.kardex_id_seq', 1428, true);
 
 
 --
@@ -6098,7 +6101,7 @@ SELECT pg_catalog.setval('public.kardex_id_seq', 1427, true);
 -- Name: movimientos_cabecera_id_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
 --
 
-SELECT pg_catalog.setval('public.movimientos_cabecera_id_seq', 307, true);
+SELECT pg_catalog.setval('public.movimientos_cabecera_id_seq', 308, true);
 
 
 --
@@ -6107,7 +6110,7 @@ SELECT pg_catalog.setval('public.movimientos_cabecera_id_seq', 307, true);
 -- Name: movimientos_detalle_id_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
 --
 
-SELECT pg_catalog.setval('public.movimientos_detalle_id_seq', 1486, true);
+SELECT pg_catalog.setval('public.movimientos_detalle_id_seq', 1487, true);
 
 
 --
@@ -6143,7 +6146,7 @@ SELECT pg_catalog.setval('public.proyectos_id_seq', 11, true);
 -- Name: refresh_tokens_id_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
 --
 
-SELECT pg_catalog.setval('public.refresh_tokens_id_seq', 525, true);
+SELECT pg_catalog.setval('public.refresh_tokens_id_seq', 536, true);
 
 
 --
@@ -6650,11 +6653,11 @@ ALTER TABLE ONLY public.usuario_roles
     ADD CONSTRAINT usuario_roles_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE CASCADE;
 
 
--- Completed on 2026-12-04 15:36:53
+-- Completed on 2026-12-10 18:31:00
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict IaZZJeca2egMCW8c1Bk1HGsEZTlJ7IpOnq7MUZacvXfVb3524pfC51uJYNLjEq7
+\unrestrict QEgd2eP3STujjKT1dCbrBU0iULkjh2lhc4u1cv9Lavm3HPcgvL6OhxjI3ivVYQb
 
