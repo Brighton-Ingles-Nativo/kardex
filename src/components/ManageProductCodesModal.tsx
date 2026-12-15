@@ -83,7 +83,7 @@ export default function ManageProductCodesModal({
 
   const startEditing = (item: ProductCodeBase) => {
     setEditingId(item.id);
-    setForm({ codigo: item.codigo, nombre: item.nombre, descripcion: item.descripcion ?? '', es_activo: item.es_activo });
+    setForm({ codigo: item.codigo, nombre: item.nombre, descripcion: item.descripcion ?? '', es_activo: false });
     setError('');
   };
 
@@ -142,7 +142,7 @@ export default function ManageProductCodesModal({
                   placeholder="ACT"
                 />
               </div>
-              <div className="md:col-span-3">
+              <div className="md:col-span-4">
                 <label htmlFor="product-code-base-name" className="mb-1 block text-xs font-semibold text-gray-600">Nombre</label>
                 <input
                   id="product-code-base-name"
@@ -153,7 +153,7 @@ export default function ManageProductCodesModal({
                   placeholder="Activos"
                 />
               </div>
-              <div className="md:col-span-3">
+              <div className="md:col-span-4">
                 <label htmlFor="product-code-base-description" className="mb-1 block text-xs font-semibold text-gray-600">Descripción</label>
                 <input
                   id="product-code-base-description"
@@ -162,20 +162,6 @@ export default function ManageProductCodesModal({
                   className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                   placeholder="Opcional"
                 />
-              </div>
-              <div className=" md:col-span-1">
-                <span className="text-xs font-semibold text-gray-600">Es activo</span>
-                <br/>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={form.es_activo}
-                  aria-label="El código base corresponde a activos"
-                  onClick={() => setForm((current) => ({ ...current, es_activo: !current.es_activo }))}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${form.es_activo ? 'bg-indigo-600' : 'bg-gray-300'}`}
-                >
-                  <span className={`inline-block size-5 rounded-full bg-white shadow transition-transform ${form.es_activo ? 'translate-x-5' : 'translate-x-0.5'}`} />
-                </button>
               </div>
               <div className="flex items-end gap-2 md:col-span-2">
                 <button
@@ -255,7 +241,7 @@ export default function ManageProductCodesModal({
                     </tr>
                   ))}
                   {items.length === 0 && (
-                    <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-gray-500">No hay códigos base registrados.</td></tr>
+                    <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-gray-500">No hay códigos base registrados.</td></tr>
                   )}
                 </tbody>
               </table>

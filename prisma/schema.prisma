@@ -180,6 +180,7 @@ model Producto {
   nombre                String              @db.Text
   unidadMedida          String              @map("unidad_medida") @db.Text
   tipoMercaderia        String              @map("tipo_mercaderia") @db.Text
+  esActivo              Boolean             @default(false) @map("es_activo")
   stockActual           Float?              @default(0) @map("stock_actual") @db.Real
   costoPromedio         Float?              @default(0) @map("costo_promedio") @db.Real
   stockMinimo           Float?              @default(0) @map("stock_minimo") @db.Real

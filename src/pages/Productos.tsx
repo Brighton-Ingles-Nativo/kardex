@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
-import { nextProductCode } from '../lib/product-codes';
+import { nextProductCode, validProductNumber, formatProductNumber } from '../lib/product-codes';
 
 const normalizeProductName = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -49,14 +49,24 @@ const defaultProductUnit = (units: any[]) =>
   ?? units[0]?.nombre
   ?? 'UND';
 
+function parseActivo(value: unknown, fila: number): boolean | undefined {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (!text) return undefined;
+  if (['sí', 'si', '1', 'true'].includes(text)) return true;
+  if (['no', '0', 'false'].includes(text)) return false;
+  throw new Error(`Fila ${fila}: usa Sí o No en la columna Activo.`);
+}
+
 type ProductImportDraft = {
   id: string;
   tipoExistenciaCodigo: string;
   codigoBaseId: string;
   correlativo: string;
+  manual?: boolean;
   codigo: string;
   nombre: string;
   stockActual: string;
+  esActivo?: boolean;
 };
 
 export default function Productos() {
@@ -75,6 +85,7 @@ export default function Productos() {
   const [importingProducts, setImportingProducts] = useState(false);
   const [showNameSuggestions, setShowNameSuggestions] = useState(false);
   const [activeNameSuggestion, setActiveNameSuggestion] = useState(-1);
+  const [manual, setManual] = useState(false);
   const [codigoBaseId, setCodigoBaseId] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -86,6 +97,7 @@ export default function Productos() {
     unidad_medida: 'UND',
     tipo_mercaderia: 'MERCADERIA',
     codigo_existencia_sunat: '01',
+    es_activo: false,
     stock_actual: '0'
   });
 
@@ -115,17 +127,12 @@ export default function Productos() {
       const base = codigosBase.find((item) => String(item.id) === row.codigoBaseId);
       if (!base) return { ...row, codigo: '' };
 
-      if (base.es_activo) {
-        const correlativo = row.correlativo.trim()
-          || nextProductCode(base.codigo, reservedProducts).slice(base.codigo.length);
-        const codigo = `${base.codigo}${correlativo}`;
-        reservedProducts.push({ codigo });
-        return { ...row, correlativo, codigo };
-      }
-
-      const codigo = nextProductCode(base.codigo, reservedProducts);
+      const correlativo = row.manual
+        ? row.correlativo
+        : nextProductCode(base.codigo, reservedProducts).slice(base.codigo.length);
+      const codigo = base.codigo + formatProductNumber(correlativo);
       reservedProducts.push({ codigo });
-      return { ...row, correlativo: '', codigo };
+      return { ...row, correlativo, codigo };
     });
   };
 
@@ -169,6 +176,7 @@ export default function Productos() {
   const handleCodigoBaseChange = (value: string | number | null) => {
     const id = String(value ?? '');
     const base = codigosBase.find((item) => String(item.id) === id);
+    setManual(false);
     setCodigoBaseId(id);
     setFormData((current) => ({
       ...current,
@@ -178,6 +186,7 @@ export default function Productos() {
 
   const handleCodigoCorrelativoChange = (value: string) => {
     if (!codigoBaseSeleccionado) return;
+    setManual(true);
     const digits = value.replace(/\D/g, '');
     setFormData((current) => ({ ...current, codigo: `${codigoBaseSeleccionado.codigo}${digits}` }));
   };
@@ -234,24 +243,25 @@ export default function Productos() {
 
   useEffect(() => {
     if (editingId || codigoBaseId || codigosBase.length === 0) return;
+    setManual(false);
     setCodigoBaseId(String(codigosBase[0].id));
   }, [codigoBaseId, codigosBase, editingId]);
 
   useEffect(() => {
-    if (editingId || !codigoBaseSeleccionado) return;
+    if (manual || editingId || !codigoBaseSeleccionado) return;
     setFormData((current) => ({
       ...current,
       codigo: nextProductCode(codigoBaseSeleccionado.codigo, productos),
     }));
-  }, [codigoBaseId, codigoBaseSeleccionado, editingId, productos]);
+  }, [manual, codigoBaseId, codigoBaseSeleccionado, editingId, productos]);
 
   const handleDownloadTemplate = () => {
     const defaultType = tiposExistencia.find((tipo) => tipo.codigo_sunat === '01') ?? tiposExistencia[0];
-    const automaticBase = codigosBase.find((base) => !base.es_activo);
-    const activeBase = codigosBase.find((base) => base.es_activo);
+    const automaticBase = codigosBase[0];
+    const activeBase = codigosBase[1] ?? automaticBase;
     const exampleRows = [
-      automaticBase && [defaultType?.nombre ?? 'MERCADERIA', automaticBase.codigo, 'EJEMPLO AUTOMÁTICO - ELIMINAR', '0'],
-      activeBase && [defaultType?.nombre ?? 'MERCADERIA', activeBase.codigo, 'EJEMPLO ACTIVO - ELIMINAR', '0'],
+      automaticBase && [defaultType?.nombre ?? 'MERCADERIA', automaticBase.codigo, 'EJEMPLO AUTOMÁTICO - ELIMINAR', '0', 'No'],
+      activeBase && [defaultType?.nombre ?? 'MERCADERIA', activeBase.codigo, 'EJEMPLO ACTIVO - ELIMINAR', '0', 'Sí'],
     ].filter((row): row is string[] => Boolean(row));
 
     const ws = XLSX.utils.aoa_to_sheet([[
@@ -259,6 +269,7 @@ export default function Productos() {
       'Prefijo_Codigo',
       'Nombre',
       'Stock_Actual',
+      'Activo',
     ], ...exampleRows]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Plantilla_Productos");
@@ -271,8 +282,8 @@ export default function Productos() {
       notify('Selecciona un prefijo para el código del producto.', 'error');
       return;
     }
-    if (!editingId && codigoBaseSeleccionado?.es_activo && !/^\d+$/.test(codigoCorrelativo)) {
-      notify('Ingresa solo números en el correlativo del activo.', 'error');
+    if (!editingId && !validProductNumber(codigoCorrelativo)) {
+      notify('Ingresa un entero positivo en el correlativo.', 'error');
       return;
     }
     try {
@@ -283,7 +294,7 @@ export default function Productos() {
         : {
             ...formData,
             codigo_base_id: Number(codigoBaseId),
-            codigo_correlativo: codigoBaseSeleccionado?.es_activo ? codigoCorrelativo : undefined,
+            codigo_correlativo: formatProductNumber(codigoCorrelativo),
           };
       
       const res = await authFetch(url, {
@@ -302,7 +313,7 @@ export default function Productos() {
       setCodigoBaseId('');
       setShowNameSuggestions(false);
       setActiveNameSuggestion(-1);
-      setFormData({ codigo: '', nombre: '', unidad_medida: defaultProductUnit(unidades), tipo_mercaderia: 'MERCADERIA', codigo_existencia_sunat: '01', stock_actual: '0' });
+      setFormData({ codigo: '', nombre: '', unidad_medida: defaultProductUnit(unidades), tipo_mercaderia: 'MERCADERIA', codigo_existencia_sunat: '01', es_activo: false, stock_actual: '0' });
       fetchProductos();
     } catch (error) {
       console.error(error);
@@ -319,6 +330,7 @@ export default function Productos() {
       unidad_medida: prod.unidad_medida,
       tipo_mercaderia: prod.tipo_mercaderia,
       codigo_existencia_sunat: prod.codigo_existencia_sunat || '01',
+      es_activo: prod.es_activo ?? false,
       stock_actual: prod.stock_actual?.toString() || '0'
     });
     setShowModal(true);
@@ -374,7 +386,7 @@ export default function Productos() {
     setCodigoBaseId('');
     setShowNameSuggestions(false);
     setActiveNameSuggestion(-1);
-    setFormData({ codigo: '', nombre: '', unidad_medida: defaultProductUnit(unidades), tipo_mercaderia: 'MERCADERIA', codigo_existencia_sunat: '01', stock_actual: '0' });
+    setFormData({ codigo: '', nombre: '', unidad_medida: defaultProductUnit(unidades), tipo_mercaderia: 'MERCADERIA', codigo_existencia_sunat: '01', es_activo: false, stock_actual: '0' });
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -416,6 +428,7 @@ export default function Productos() {
             codigo: '',
             nombre: String(row.Nombre ?? '').trim(),
             stockActual: rawStock || '0',
+            esActivo: parseActivo(row.Activo, index + 2),
           };
         });
 
@@ -438,6 +451,7 @@ export default function Productos() {
       codigo_correlativo?: string;
       nombre: string;
       stock_actual: number;
+      es_activo?: boolean;
       codigo_existencia_sunat: string;
     }> = [];
     const codigosDeLaCarga = new Set<string>();
@@ -451,8 +465,8 @@ export default function Productos() {
       if (row.stockActual.trim() === '' || !Number.isFinite(Number(row.stockActual)) || Number(row.stockActual) < 0) {
         return notify(`Fila ${fila}: ingresa un stock actual igual o mayor que cero.`, 'error');
       }
-      if (base.es_activo && !/^\d+$/.test(row.correlativo)) {
-        return notify(`Fila ${fila}: ingresa solo números en el correlativo del activo.`, 'error');
+      if (!validProductNumber(row.correlativo)) {
+        return notify(`Fila ${fila}: ingresa un entero positivo en el correlativo.`, 'error');
       }
       if (codigosDeLaCarga.has(row.codigo)) {
         return notify(`Fila ${fila}: el código ${row.codigo} está repetido en la carga.`, 'error');
@@ -461,9 +475,10 @@ export default function Productos() {
       codigosDeLaCarga.add(row.codigo);
       productosAImportar.push({
         codigo_base_id: Number(row.codigoBaseId),
-        codigo_correlativo: base.es_activo ? row.correlativo : undefined,
+        codigo_correlativo: row.manual ? formatProductNumber(row.correlativo) : undefined,
         nombre: row.nombre.trim(),
         stock_actual: Number(row.stockActual),
+        es_activo: row.esActivo,
         codigo_existencia_sunat: tipo.codigo_sunat,
       });
     }
@@ -677,7 +692,7 @@ export default function Productos() {
                   </div>
                   <div>
                     <label htmlFor="producto-codigo-input" className="block text-sm font-medium text-gray-700 mb-1">Código</label>
-                    {codigoBaseSeleccionado?.es_activo ? (
+                    {codigoBaseSeleccionado ? (
                       <div className="flex">
                         <span className="inline-flex items-center rounded-l-lg border border-r-0 border-gray-300 bg-gray-100 px-3 font-mono text-sm text-gray-600">
                           {codigoBaseSeleccionado.codigo}
@@ -689,7 +704,7 @@ export default function Productos() {
                           inputMode="numeric"
                           pattern="[0-9]*"
                           aria-label="Correlativo numérico del código"
-                          placeholder="0000"
+                          placeholder="000001"
                           value={codigoCorrelativo}
                           onChange={(event) => handleCodigoCorrelativoChange(event.target.value)}
                           className="min-w-0 flex-1 rounded-r-lg border border-gray-300 px-3 py-2 font-mono outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
@@ -766,6 +781,22 @@ export default function Productos() {
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                 />
               </div>
+              <label className="flex cursor-pointer items-center justify-between text-sm font-medium text-gray-700">
+                ¿Es un activo?
+                <span className="flex items-center gap-2">
+                  <span aria-hidden="true">{formData.es_activo ? 'Sí' : 'No'}</span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    className="peer sr-only"
+                    checked={formData.es_activo}
+                    onChange={event => setFormData({ ...formData, es_activo: event.target.checked })}
+                  />
+                  <span aria-hidden="true" className="flex h-6 w-11 rounded-full bg-gray-300 p-0.5 transition-colors peer-checked:bg-indigo-600 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 peer-focus-visible:ring-offset-2">
+                    <span className={`size-5 rounded-full bg-white shadow transition-transform ${formData.es_activo ? 'translate-x-5' : ''}`} />
+                  </span>
+                </span>
+              </label>
               <DialogFooter className="mt-2">
                 <button 
                   type="button" onClick={resetForm}
@@ -798,6 +829,7 @@ export default function Productos() {
             <DialogTitle>Revisar productos para importar</DialogTitle>
             <DialogDescription>
               Revisa o modifica cada fila antes de guardarla. La unidad se asigna automáticamente.
+              Si dejas Activo sin definir, se conserva el valor anterior o se asigna No a productos nuevos.
             </DialogDescription>
           </DialogHeader>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600">
@@ -813,6 +845,7 @@ export default function Productos() {
                   <th className="px-3 py-3">Código</th>
                   <th className="px-3 py-3">Nombre</th>
                   <th className="px-3 py-3">Stock actual</th>
+                  <th className="px-3 py-3">Activo</th>
                   <th className="px-3 py-3">Fila</th>
                 </tr>
               </thead>
@@ -846,6 +879,7 @@ export default function Productos() {
                           value={row.codigoBaseId}
                           onValueChange={(value) => updateImportRow(row.id, {
                             codigoBaseId: String(value ?? ''),
+                            manual: false,
                             correlativo: '',
                           })}
                           items={codigosBase.map((item) => ({
@@ -864,18 +898,19 @@ export default function Productos() {
                         </Select>
                       </td>
                       <td className="min-w-44 px-3 py-3">
-                        {base?.es_activo ? (
+                        {base ? (
                           <div className="flex">
                             <span className="inline-flex items-center rounded-l-lg border border-r-0 border-gray-300 bg-gray-100 px-2 font-mono text-xs text-gray-600">
                               {base.codigo}
                             </span>
                             <input
-                              aria-label={`Correlativo del activo, fila ${index + 1}`}
+                              aria-label={`Correlativo, fila ${index + 1}`}
                               type="text"
                               inputMode="numeric"
                               pattern="[0-9]*"
                               value={row.correlativo}
                               onChange={(event) => updateImportRow(row.id, {
+                                manual: true,
                                 correlativo: event.target.value.replace(/\D/g, ''),
                               })}
                               className="min-w-0 w-full rounded-r-lg border border-gray-300 px-2 py-2 font-mono text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
@@ -915,6 +950,18 @@ export default function Productos() {
                         />
                       </td>
                       <td className="px-3 py-3">
+                        <select
+                          aria-label={`Activo, fila ${index + 1}`}
+                          className="rounded-md border border-gray-300 bg-white px-2 py-2"
+                          value={String(row.esActivo ?? '')}
+                          onChange={event => updateImportRow(row.id, { esActivo: parseActivo(event.target.value, index + 2) })}
+                        >
+                          <option value="">Sin definir</option>
+                          <option value="true">Sí</option>
+                          <option value="false">No</option>
+                        </select>
+                      </td>
+                      <td className="px-3 py-3">
                         <button
                           type="button"
                           onClick={() => setImportRows((current) => recalculateImportCodes(current.filter((item) => item.id !== row.id)))}
@@ -929,7 +976,7 @@ export default function Productos() {
                   );
                 })}
                 {importRows.length === 0 && (
-                  <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-500">No hay filas para importar.</td></tr>
+                  <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-500">No hay filas para importar.</td></tr>
                 )}
               </tbody>
             </table>

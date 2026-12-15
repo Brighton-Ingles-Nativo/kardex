@@ -63,7 +63,7 @@ const sections: ConfigurationSection[] = [
         includeInactive: true,
         placeholder: 'Nombre del tipo...',
         description: 'Clasificación SUNAT usada por los productos.',
-        codeLabel: 'Código SUNAT',
+        codeLabel: 'Código',
       },
       {
         key: 'codigosProducto',

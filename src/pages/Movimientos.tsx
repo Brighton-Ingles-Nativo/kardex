@@ -8,7 +8,7 @@ import { useAuth, authFetch } from '../contexts/AuthContext';
 import { useRealtimeRevision } from '../contexts/RealtimeContext';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
-import { nextProductCode } from '../lib/product-codes';
+import { nextProductCode, validProductNumber, formatProductNumber } from '../lib/product-codes';
 import { useConfirmDialog } from '../hooks/use-confirm-dialog';
 import { useNotice } from '../contexts/NoticeContext';
 
@@ -85,7 +85,7 @@ export default function Movimientos() {
   const [showQuickProductModal, setShowQuickProductModal] = useState(false);
   const [quickProductTargetIndex, setQuickProductTargetIndex] = useState<number | null>(null);
   const [savingQuickProduct, setSavingQuickProduct] = useState(false);
-  const [quickProduct, setQuickProduct] = useState({ nombre: '', codigo_existencia_sunat: '', codigo_base_id: '', codigo_correlativo: '' });
+  const [quickProduct, setQuickProduct] = useState({ es_activo: false, nombre: '', codigo_existencia_sunat: '', codigo_base_id: '', codigo_correlativo: '' });
 
   const initialDetalle = {
     producto_id: '',
@@ -119,11 +119,10 @@ export default function Movimientos() {
   };
 
   const quickProductBase = codigosBase.find((base) => String(base.id) === quickProduct.codigo_base_id);
-  const quickProductCode = quickProductBase
-    ? quickProductBase.es_activo
-      ? `${quickProductBase.codigo}${quickProduct.codigo_correlativo}`
-      : nextProductCode(quickProductBase.codigo, productos)
-    : '';
+  const sugerirCorrelativo = (id: string) => {
+    const base = codigosBase.find(item => String(item.id) === id);
+    return base ? nextProductCode(base.codigo, productos).slice(base.codigo.length) : '';
+  };
 
   const [formData, setFormData] = useState(initialForm);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -739,10 +738,11 @@ export default function Movimientos() {
     const codigoBasePredeterminado = codigosBase[0];
     setQuickProductTargetIndex(index);
     setQuickProduct({
+      es_activo: false,
       nombre,
       codigo_existencia_sunat: tipoPredeterminado?.codigo_sunat ?? '',
       codigo_base_id: codigoBasePredeterminado ? String(codigoBasePredeterminado.id) : '',
-      codigo_correlativo: '',
+      codigo_correlativo: sugerirCorrelativo(String(codigoBasePredeterminado?.id ?? '')),
     });
     setShowQuickProductModal(true);
   };
@@ -754,8 +754,8 @@ export default function Movimientos() {
       notify('Selecciona el tipo de existencia y el prefijo del código.', 'error');
       return;
     }
-    if (quickProductBase.es_activo && !/^\d+$/.test(quickProduct.codigo_correlativo.trim())) {
-      notify('El código de un activo debe contener solo números después del prefijo.', 'error');
+    if (!validProductNumber(quickProduct.codigo_correlativo.trim())) {
+      notify('El correlativo debe ser un entero positivo.', 'error');
       return;
     }
 
@@ -766,8 +766,9 @@ export default function Movimientos() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           nombre: quickProduct.nombre.trim(),
+          es_activo: quickProduct.es_activo,
           codigo_base_id: Number(quickProduct.codigo_base_id),
-          codigo_correlativo: quickProductBase.es_activo ? quickProduct.codigo_correlativo.trim() : undefined,
+          codigo_correlativo: formatProductNumber(quickProduct.codigo_correlativo.trim()),
           codigo_existencia_sunat: tipoExistencia.codigo_sunat,
           tipo_mercaderia: tipoExistencia.nombre,
           stock_actual: 0,
@@ -1838,7 +1839,7 @@ export default function Movimientos() {
                   onValueChange={(value) => setQuickProduct((current) => ({
                     ...current,
                     codigo_base_id: String(value ?? ''),
-                    codigo_correlativo: '',
+                    codigo_correlativo: sugerirCorrelativo(String(value ?? '')),
                   }))}
                   items={codigosBase.map((base) => ({ value: String(base.id), label: `${base.codigo} - ${base.nombre}` }))}
                 >
@@ -1852,7 +1853,7 @@ export default function Movimientos() {
               </div>
               <div>
                 <label htmlFor="movimiento-producto-codigo" className="mb-1 block text-sm font-medium text-gray-700">Código del producto</label>
-                {quickProductBase?.es_activo ? (
+                {quickProductBase ? (
                   <div className="flex">
                     <span className="inline-flex items-center rounded-l-lg border border-r-0 border-gray-300 bg-gray-100 px-3 font-mono text-sm text-gray-600">
                       {quickProductBase.codigo}
@@ -1863,7 +1864,7 @@ export default function Movimientos() {
                       inputMode="numeric"
                       pattern="[0-9]*"
                       aria-label="Correlativo numérico del código"
-                      placeholder="0000"
+                      placeholder="000001"
                       value={quickProduct.codigo_correlativo}
                       onChange={(event) => setQuickProduct((current) => ({ ...current, codigo_correlativo: event.target.value.replace(/\D/g, '') }))}
                       className="min-w-0 flex-1 rounded-r-lg border border-gray-300 px-3 py-2 font-mono outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
@@ -1873,12 +1874,28 @@ export default function Movimientos() {
                   <input
                     id="movimiento-producto-codigo"
                     readOnly
-                    value={quickProductCode}
+                    value=""
                     placeholder="Selecciona un prefijo"
                     className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 font-mono text-gray-600 outline-none"
                   />
                 )}
               </div>
+              <label className="flex cursor-pointer items-center justify-between text-sm font-medium text-gray-700">
+                ¿Es un activo?
+                <span className="flex items-center gap-2">
+                  <span aria-hidden="true">{quickProduct.es_activo ? 'Sí' : 'No'}</span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    className="peer sr-only"
+                    checked={quickProduct.es_activo}
+                    onChange={event => setQuickProduct({ ...quickProduct, es_activo: event.target.checked })}
+                  />
+                  <span aria-hidden="true" className="flex h-6 w-11 rounded-full bg-gray-300 p-0.5 transition-colors peer-checked:bg-indigo-600 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-500 peer-focus-visible:ring-offset-2">
+                    <span className={`size-5 rounded-full bg-white shadow transition-transform ${quickProduct.es_activo ? 'translate-x-5' : ''}`} />
+                  </span>
+                </span>
+              </label>
             </div>
             <DialogFooter>
               <button
