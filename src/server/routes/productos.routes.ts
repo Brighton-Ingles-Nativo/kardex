@@ -6,18 +6,9 @@ import { emitDataChanged } from '../realtime.js';
 import { predictCompanyStockRisk } from '../services/stock-prediction.service.js';
 import { listStockAlerts } from '../services/stock-alerts.service.js';
 
-const router = Router();
+import { formatProductNumber, validProductNumber, nextProductCodeFromCodes } from '../../lib/product-codes.js';
 
-function nextProductCodeFromCodes(prefix: string, codes: string[]): string {
-  const suffixes = codes
-    .filter((codigo) => codigo.startsWith(prefix))
-    .map((codigo) => codigo.slice(prefix.length))
-    .filter((suffix) => /^\d+$/.test(suffix))
-    .filter((suffix) => Number.isSafeInteger(Number(suffix)));
-  const highestNumber = suffixes.reduce((highest, suffix) => Math.max(highest, Number(suffix)), -1);
-  const width = Math.max(4, ...suffixes.map((suffix) => suffix.length));
-  return `${prefix}${String(highestNumber + 1).padStart(width, '0')}`;
-}
+const router = Router();
 
 async function nextProductCode(empresaId: number, prefix: string): Promise<string> {
   const products = await prisma.producto.findMany({
@@ -129,7 +120,7 @@ router.post('/codigos-producto', checkPermiso('productos', 'editar'), async (req
   const codigo = typeof req.body?.codigo === 'string' ? req.body.codigo.trim().toUpperCase() : '';
   const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim().toUpperCase() : '';
   const descripcion = typeof req.body?.descripcion === 'string' ? req.body.descripcion.trim() : '';
-  const esActivo = req.body?.es_activo;
+  const esActivo = req.body?.es_activo ?? false;
   if (!codigo) return res.status(400).json({ error: 'El código base es obligatorio.' });
   if (!nombre) return res.status(400).json({ error: 'El nombre es obligatorio.' });
   if (typeof esActivo !== 'boolean') return res.status(400).json({ error: 'Indica si el código base corresponde a un activo.' });
@@ -149,7 +140,7 @@ router.put('/codigos-producto/:id', checkPermiso('productos', 'editar'), async (
   const codigo = typeof req.body?.codigo === 'string' ? req.body.codigo.trim().toUpperCase() : '';
   const nombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim().toUpperCase() : '';
   const descripcion = typeof req.body?.descripcion === 'string' ? req.body.descripcion.trim() : '';
-  const esActivo = req.body?.es_activo;
+  const esActivo = req.body?.es_activo ?? false;
   if (!id) return res.status(400).json({ error: 'ID inválido.' });
   if (!codigo) return res.status(400).json({ error: 'El código base es obligatorio.' });
   if (!nombre) return res.status(400).json({ error: 'El nombre es obligatorio.' });
@@ -226,7 +217,12 @@ const createProduct = async (req: any, res: any) => {
 
     const prefix = codigoBase.codigo.trim().toUpperCase();
     const { tipo_mercaderia, stock_actual = 0, codigo_existencia_sunat = '01' } = req.body;
+    const esActivo = req.body.es_activo;
+    if (esActivo !== undefined && typeof esActivo !== 'boolean') {
+      return res.status(400).json({ error: 'Indica si el producto es un activo.' });
+    }
     const productData = {
+      esActivo: esActivo ?? false,
       empresaId,
       nombre,
       unidadMedida: await defaultProductUnit(empresaId),
@@ -235,15 +231,15 @@ const createProduct = async (req: any, res: any) => {
       codigoExistenciaSunat: String(codigo_existencia_sunat),
     };
 
-    if (codigoBase.esActivo) {
+    if (req.body.codigo_correlativo !== undefined) {
       const correlativo = typeof req.body?.codigo_correlativo === 'string'
         ? req.body.codigo_correlativo.trim()
         : '';
-      if (!/^\d+$/.test(correlativo)) {
-        return res.status(400).json({ error: 'El correlativo del activo debe contener solo números.' });
+      if (!validProductNumber(correlativo)) {
+        return res.status(400).json({ error: 'El correlativo debe ser un entero positivo.' });
       }
       const product = await prisma.producto.create({
-        data: { ...productData, codigo: `${prefix}${correlativo}` },
+        data: { ...productData, codigo: `${prefix}${formatProductNumber(correlativo)}` },
       });
       emitDataChanged(empresaId, 'productos');
       return res.json(toApiShape(product));
@@ -287,6 +283,7 @@ router.post('/productos/bulk', checkPermiso('productos', 'crear'), async (req, r
       tipoExistencia: (typeof tiposExistencia)[number];
       nombre: string;
       stockActual: number;
+      esActivo?: boolean;
       correlativo: string;
     }> = [];
 
@@ -313,11 +310,15 @@ router.post('/productos/bulk', checkPermiso('productos', 'crear'), async (req, r
       }
 
       const correlativo = String(item?.codigo_correlativo ?? '').trim();
-      if (baseCodigo.esActivo && !/^\d+$/.test(correlativo)) {
-        return res.status(400).json({ error: `Fila ${fila}: ingresa solo números en el correlativo del activo.` });
+      if (item.codigo_correlativo !== undefined && !validProductNumber(correlativo)) {
+        return res.status(400).json({ error: `Fila ${fila}: ingresa un entero positivo en el correlativo.` });
       }
 
-      filasValidadas.push({ baseCodigo, tipoExistencia, nombre, stockActual, correlativo });
+      const esActivo = item.es_activo;
+      if (esActivo !== undefined && typeof esActivo !== 'boolean') {
+        return res.status(400).json({ error: `Fila ${fila}: indica si el producto es un activo.` });
+      }
+      filasValidadas.push({ esActivo, baseCodigo, tipoExistencia, nombre, stockActual, correlativo });
     }
 
     const resultado = await prisma.$transaction(async (tx) => {
@@ -331,8 +332,8 @@ router.post('/productos/bulk', checkPermiso('productos', 'crear'), async (req, r
 
       for (const fila of filasValidadas) {
         const prefijo = fila.baseCodigo.codigo.trim().toUpperCase();
-        const codigo = fila.baseCodigo.esActivo
-          ? `${prefijo}${fila.correlativo}`
+        const codigo = fila.correlativo
+          ? `${prefijo}${formatProductNumber(fila.correlativo)}`
           : nextProductCodeFromCodes(prefijo, [...codigosReservados]);
         const yaExiste = codigosReservados.has(codigo);
 
@@ -341,6 +342,7 @@ router.post('/productos/bulk', checkPermiso('productos', 'crear'), async (req, r
           create: {
             empresaId,
             codigo,
+            esActivo: fila.esActivo ?? false,
             nombre: fila.nombre,
             unidadMedida,
             tipoMercaderia: fila.tipoExistencia.nombre,
@@ -348,6 +350,7 @@ router.post('/productos/bulk', checkPermiso('productos', 'crear'), async (req, r
             codigoExistenciaSunat: fila.tipoExistencia.codigoSunat,
           },
           update: {
+            esActivo: fila.esActivo,
             nombre: fila.nombre,
             unidadMedida,
             tipoMercaderia: fila.tipoExistencia.nombre,
@@ -376,9 +379,13 @@ router.put('/productos/:id', checkPermiso('productos', 'editar'), async (req, re
   if (!id) return res.status(400).json({ error: 'ID inválido' });
   try {
     const { codigo, nombre, unidad_medida, tipo_mercaderia, stock_actual = 0, codigo_existencia_sunat = '01' } = req.body;
+    const esActivo = req.body.es_activo;
+    if (esActivo !== undefined && typeof esActivo !== 'boolean') {
+      return res.status(400).json({ error: 'Indica si el producto es un activo.' });
+    }
     const result = await prisma.producto.updateMany({
       where: { id, empresaId: req.empresaId! },
-      data: { codigo, nombre, unidadMedida: unidad_medida, tipoMercaderia: tipo_mercaderia, stockActual: Number(stock_actual), codigoExistenciaSunat: String(codigo_existencia_sunat) },
+      data: { codigo, nombre, esActivo, unidadMedida: unidad_medida, tipoMercaderia: tipo_mercaderia, stockActual: Number(stock_actual), codigoExistenciaSunat: String(codigo_existencia_sunat) },
     });
     if (!result.count) return res.status(404).json({ error: 'Producto no encontrado' });
     emitDataChanged(req.empresaId!, 'productos');

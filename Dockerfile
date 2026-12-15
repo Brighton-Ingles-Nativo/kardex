@@ -37,6 +37,7 @@ COPY --from=build --chown=node:node /app/prisma ./prisma
 COPY --from=build --chown=node:node /app/bakup12nov.sql ./bakup12nov.sql
 COPY --from=build --chown=node:node /app/prisma.config.ts ./prisma.config.ts
 COPY --from=build --chown=node:node /app/server.ts ./server.ts
+COPY --from=build --chown=node:node /app/src/lib/product-codes.ts ./src/lib/product-codes.ts
 COPY --from=build --chown=node:node /app/src/server ./src/server
 COPY --from=build --chown=node:node /app/src/generated/prisma ./src/generated/prisma
 COPY --from=build --chown=node:node /app/dist ./dist

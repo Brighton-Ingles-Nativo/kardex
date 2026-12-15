@@ -258,7 +258,7 @@ async function seed() {
     const companyId = palma.id;
 
     const productCodeBases = [
-      { codigo: 'ACT', nombre: 'ACTIVOS', esActivo: true },
+      { codigo: 'ACT', nombre: 'ACTIVOS', esActivo: false },
       { codigo: 'CON', nombre: 'CONSUMIBLES', esActivo: false },
       { codigo: 'PRO', nombre: 'PROYECTOS', esActivo: false },
       { codigo: 'MKT', nombre: 'MARKETING', esActivo: false },
